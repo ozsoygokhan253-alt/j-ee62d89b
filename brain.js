@@ -163,6 +163,8 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı (sanatçı + şarkı adı en iyisi)" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] }, spotify: { type: "BOOLEAN", description: "Sadece sahibi açıkça Spotify'da çal derse true" } }, required: ["query"] } },
     { name: "music_control", description: "Çalan müziği yönetir.",
       parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["pause", "resume", "next", "previous"] } }, required: ["action"] } },
+    { name: "smart_home", description: "Evdeki akıllı cihazlar (SmartThings'e bağlı: soba, hava temizleyici, priz, lamba vb.; TV için tv_control kullan). PC gerekmez. op: list (cihazları say), status (açık mı, sıcaklık, hava kalitesi…), on, off, temperature (value: derece), level (value: fan/parlaklık seviyesi), mode (value: mod adı).",
+      parameters: { type: "OBJECT", properties: { op: { type: "STRING", enum: ["list", "status", "on", "off", "temperature", "level", "mode"] }, device: { type: "STRING", description: "Cihazın adı (ör. soba, hava temizleyici, dyson)" }, value: { type: "STRING" } }, required: ["op"] } },
     { name: "english_course", description: "Sahibinin İngilizce kursu (PC gerekmez). op: status (ayrıntılı durum), lesson (sıradaki/yarım dersi ekranda açar), review (tekrar kartlarını ekranda açar), practice (sözlü çalışma için bugünkü kelimeleri ve tekrar kartlarını verir), new_lesson (sıradaki kişisel dersi hazırlar, ~1 dk), sync (PC'den eşitle).",
       parameters: { type: "OBJECT", properties: { op: { type: "STRING", enum: ["status", "lesson", "review", "practice", "new_lesson", "sync"] } }, required: ["op"] } },
     { name: "video_stats", description: "90+ Futbol kanalının video istatistikleri: YouTube Shorts videolarının izlenme/beğenisi (son videolar, en iyisi, son 24 saat, önceki kontrolden beri artış) ve TikTok takipçi/beğeni sayısı ve artışı. PC gerekmez.", parameters: { type: "OBJECT", properties: {} } },
@@ -439,6 +441,7 @@ export async function runTool(name, args, key, model, onEvent) {
       catch (e) { return { error: e.message }; }
     }
     case "music_control": try { await ui.musicControl(args.action); return { ok: true }; } catch (e) { return { error: e.message }; }
+    case "smart_home": { onEvent?.("search", "akıllı ev"); const { homeControl } = await import("./home.js"); return await homeControl(args); }
     case "english_course": {
       if (!kurs.ready() && args.op !== "sync") { const r = await kurs.sync(); if (!r.ok) return { error: "Kurs henüz bu cihaza inmedi; bilgisayar açıkken otomatik iner.", ayrinti: r.error }; }
       const d = kurs.data();

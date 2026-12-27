@@ -39,7 +39,7 @@ async function token() {
   })().finally(() => (refreshing = null));
   return refreshing;
 }
-async function st(p, opts = {}) {
+export async function st(p, opts = {}) {
   const t = await token();
   if (!t) throw new Error("no-login");
   const r = await fetch(API + "/v1" + p, { ...opts, headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" } });
