@@ -254,3 +254,60 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #vidov .vplay{display:none;position:absolute;padding:18px 34px;border-radius:999px;border:1px solid rgba(160,210,255,.5);background:rgba(10,30,50,.7);color:#e6f4ff;font:600 18px Saira,system-ui;letter-spacing:.08em}
 #vidov.needtap .vplay{display:block}
 @keyframes vfade{from{opacity:0}to{opacity:1}}
+
+/* ───────── İngilizce kursu ───────── */
+#s-ingilizce .content{display:block}
+.kgrid{display:grid;grid-template-columns:1.35fr 1fr;gap:56px;height:100%;align-items:start}
+.klevel{display:flex;gap:18px;align-items:baseline;font:600 14px/1 Saira,system-ui;letter-spacing:.14em;text-transform:uppercase;color:#7fd3ff;margin-bottom:22px}
+.khero{display:flex;gap:36px;align-items:center;padding:28px 30px;border:1px solid rgba(120,200,255,.14);border-radius:22px;background:linear-gradient(160deg,rgba(40,120,200,.10),rgba(10,20,35,.25))}
+.kring{width:150px;height:150px;flex:none}
+.kring circle{fill:none;stroke-width:7}
+.kring .trk{stroke:rgba(140,190,240,.12)}
+.kring .val{stroke:#5cc8ff;stroke-linecap:round;transform:rotate(-90deg);transform-origin:55px 55px;transition:stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 6px rgba(92,200,255,.45))}
+.kring text{fill:#eaf6ff;font:600 22px Saira,system-ui;text-anchor:middle}
+.kring text.sm{font-size:9.5px;fill:#8fb3cf;letter-spacing:.08em}
+.khero h2{font:600 34px/1.15 Saira,system-ui;margin:6px 0 8px;color:#f2f9ff}
+.kk{font:600 12px Saira,system-ui;letter-spacing:.16em;text-transform:uppercase;color:#7fd3ff;margin:0}
+.kbtns{display:flex;gap:12px;margin-top:20px;flex-wrap:wrap}
+.kgo{appearance:none;border:0;border-radius:999px;padding:14px 26px;font:600 16px Saira,system-ui;letter-spacing:.04em;color:#04121f;background:linear-gradient(180deg,#8fe0ff,#47b6f2);box-shadow:0 6px 24px rgba(71,182,242,.28);cursor:pointer}
+.kgo.ghost{background:transparent;color:#cfe9ff;box-shadow:inset 0 0 0 1px rgba(160,210,255,.35)}
+.kgo:disabled{opacity:.5}
+.kgrid h3{font:600 13px Saira,system-ui;letter-spacing:.14em;text-transform:uppercase;color:#8fb3cf;margin:30px 0 12px}
+.kfix div{display:grid;grid-template-columns:1fr;gap:3px;padding:12px 0;border-bottom:1px solid rgba(140,190,240,.09)}
+.kfix s{color:#ff9a9a;opacity:.8}.kfix b{color:#e9fff3;font-weight:600}.kfix span{font-size:14px}
+.kchips{display:flex;flex-wrap:wrap;gap:8px}
+.kchips span{padding:8px 14px;border-radius:999px;background:rgba(120,200,255,.08);border:1px solid rgba(120,200,255,.16);font-size:14px;color:#cfe4f5}
+.kplan{list-style:none;margin:0;padding:0;max-height:66vh;overflow:auto;-webkit-mask-image:linear-gradient(180deg,#000 85%,transparent)}
+.kplan li{display:flex;gap:14px;padding:9px 0;opacity:.55}
+.kplan li i{flex:none;width:12px;height:12px;margin-top:6px;border-radius:50%;border:2px solid rgba(160,210,255,.4)}
+.kplan li.done{opacity:.8}.kplan li.done i{background:#5cc8ff;border-color:#5cc8ff}
+.kplan li.now{opacity:1}.kplan li.now i{border-color:#8fe0ff;box-shadow:0 0 0 5px rgba(92,200,255,.15),0 0 14px rgba(92,200,255,.6)}
+.kplan b{display:block;font:600 16px Saira,system-ui;color:#eaf6ff}.kplan span{font-size:13.5px;color:#8fb3cf}
+.kempty{max-width:560px}
+/* ders oynatıcı */
+#kursov{position:fixed;inset:0;z-index:8500;background:radial-gradient(120% 90% at 20% 0%,#0d2338 0%,#060d16 60%);display:flex;flex-direction:column;animation:vfade .3s ease}
+#kursov header{display:flex;align-items:center;gap:22px;padding:22px 40px}
+#kursov .kw{font:600 13px Saira,system-ui;letter-spacing:.14em;text-transform:uppercase;color:#7fd3ff;white-space:nowrap}
+#kursov .kbar{flex:1;height:4px;border-radius:4px;background:rgba(140,190,240,.12);overflow:hidden}
+#kursov .kbar i{display:block;height:100%;background:linear-gradient(90deg,#47b6f2,#8fe0ff);transition:width .6s ease}
+#kursov .kx{background:transparent;border:1px solid rgba(160,210,255,.3);color:#d8ecff;padding:9px 18px;border-radius:999px;font:500 14px Saira,system-ui}
+#kursov .km{flex:1;overflow:auto;padding:10px max(40px,calc(50vw - 420px)) 60px;color:#e3f1fb;font-size:19px;line-height:1.55}
+#kursov h1{font:600 34px/1.2 Saira,system-ui;margin:10px 0 18px;color:#f4fbff}
+#kursov h2{font:600 26px/1.3 Saira,system-ui;margin:12px 0 18px;color:#f4fbff}
+#kursov .soft{color:#8fb3cf;font-size:15px}
+.kex{display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid rgba(140,190,240,.08)}
+.kex b{font-weight:600;color:#fff}.kex span{margin-left:auto;text-align:right}
+.kplay{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid rgba(140,210,255,.4);background:rgba(71,182,242,.12);color:#bfe8ff;font-size:15px}
+.kplay.wide{width:auto;padding:0 22px;border-radius:999px;margin:8px 12px 8px 0}
+.kopts{display:grid;gap:12px;margin-top:8px}
+.kopt{text-align:left;padding:16px 20px;border-radius:14px;border:1px solid rgba(160,210,255,.22);background:rgba(20,45,70,.35);color:#eaf6ff;font:500 19px Saira,system-ui}
+.kopt.ok{border-color:#4ee29a;background:rgba(78,226,154,.14)}.kopt.no{border-color:#ff7a7a;background:rgba(255,122,122,.12)}
+.kin,.kta{width:100%;box-sizing:border-box;padding:16px 18px;border-radius:14px;border:1px solid rgba(160,210,255,.28);background:rgba(5,15,25,.6);color:#fff;font:500 20px Saira,system-ui;margin:6px 0 14px;outline:none}
+.kin:focus,.kta:focus{border-color:#5cc8ff;box-shadow:0 0 0 4px rgba(92,200,255,.12)}
+.kin.ok{border-color:#4ee29a}.kin.no{border-color:#ff7a7a}
+.kta{min-height:220px;resize:vertical;line-height:1.5}
+.knote{margin:14px 0;padding:14px 18px;border-radius:14px;border-left:3px solid}
+.knote.ok{border-color:#4ee29a;background:rgba(78,226,154,.08)}.knote.no{border-color:#ff7a7a;background:rgba(255,122,122,.07)}
+.knote p{margin:6px 0 0;font-size:16px;color:#cfe4f5}
+.ktext{margin:16px 0;padding:18px 20px;border-radius:14px;background:rgba(20,45,70,.3);white-space:pre-wrap;font-size:17px}
+#kursov .kgo{margin:10px 10px 0 0}

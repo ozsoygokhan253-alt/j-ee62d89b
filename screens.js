@@ -4,6 +4,7 @@ import { leagueTable, football } from "./brain.js";
 import { settings, notes, reminders, todo } from "./store.js";
 import * as spotify from "./spotify.js";
 import * as yt from "./yt.js";
+import * as kurs from "./kurs.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -14,7 +15,7 @@ const fmtDay = (d, o) => d.toLocaleString("tr-TR", o);
 
 export const SCREENS = [
   { id: "home", title: "Jarvis" }, { id: "futbol", title: "Futbol" }, { id: "haber", title: "Haberler" },
-  { id: "hava", title: "Hava" }, { id: "piyasa", title: "Piyasa" }, { id: "hafiza", title: "Hafıza" },
+  { id: "hava", title: "Hava" }, { id: "piyasa", title: "Piyasa" }, { id: "ingilizce", title: "İngilizce" }, { id: "hafiza", title: "Hafıza" },
   { id: "muzik", title: "Müzik" }, { id: "foto", title: "Çerçeve" }, { id: "gece", title: "Gece" },
 ];
 const loaders = {}, lastLoad = {};
@@ -265,6 +266,44 @@ export function renderMemory() {
   el.querySelectorAll("[data-rem]").forEach((b) => b.addEventListener("click", () => { reminders.remove(b.dataset.rem); renderMemory(); window.dispatchEvent(new Event("jarvis-reminders")); }));
 }
 loaders.hafiza = async () => renderMemory();
+
+// ───────── İngilizce kursu ─────────
+export function renderKurs() {
+  const el = document.querySelector("#s-ingilizce .content"); if (!el) return;
+  const d = kurs.data();
+  if (!kurs.ready()) { el.innerHTML = `<div class="kempty"><p>İngilizce kursun bilgisayardan bir kez indirilecek.</p><p class="muted">Bilgisayar açıkken bu ekran kendiliğinden dolar; sonra PC'siz çalışır.</p><button class="kgo" id="kSync">Şimdi indir</button></div>`;
+    $("kSync").onclick = async (e) => { e.target.textContent = "İndiriliyor…"; const r = await kurs.sync(); e.target.textContent = r.ok ? "Tamam" : "Bilgisayara ulaşılamadı"; renderKurs(); }; return; }
+  const nx = kurs.nextLesson(d), due = kurs.dueCards(d).length, done = Object.keys(d.bitenler).length;
+  const total = Math.max(d.plan.length, 1), curWeek = nx ? ((nx.hafta - 1) % total) + 1 : total;
+  const pct = Math.round((Math.min(done, total * d.asama) - total * (d.asama - 1)) / total * 100);
+  const act = d.aktif && d.dersler[d.aktif.no];
+  const lastNo = Object.keys(d.geri).map(Number).sort((a, b) => b - a)[0];
+  const R = 46, C = 2 * Math.PI * R;
+  el.innerHTML = `<div class="kgrid">
+    <div class="kmain">
+      <div class="klevel"><span>${esc(d.profil.seviye || "")}</span><span class="muted">${d.asama}. aşama · ${esc(d.profil.hedef || "")}</span></div>
+      <div class="khero">
+        <svg class="kring" viewBox="0 0 110 110"><circle cx="55" cy="55" r="${R}" class="trk"/><circle cx="55" cy="55" r="${R}" class="val" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(0, pct) / 100)}"/><text x="55" y="52">${Math.max(0, pct)}%</text><text x="55" y="70" class="sm">${curWeek}/${total} hafta</text></svg>
+        <div>
+          ${nx ? `<p class="kk">${act ? "Kaldığın yer" : "Sıradaki ders"} · Ders ${nx.no}</p><h2>${esc(nx.baslik)}</h2><p class="muted">${esc(nx.konu)} · yaklaşık ${nx.sure || 40} dk${act ? ` · adım ${d.aktif.a + 1}/${act.adimlar.length}` : ""}</p>`
+              : `<p class="kk">Hazır ders yok</p><h2>${kurs.isMaking() ? "Yeni ders hazırlanıyor…" : "Sıradaki dersi hazırlayalım"}</h2><p class="muted">Ders, hatalarına göre kişisel hazırlanır (yaklaşık 1 dakika).</p>`}
+          <div class="kbtns">
+            ${nx ? `<button class="kgo" id="kStart">${act ? "Devam et" : "Derse başla"}</button>` : `<button class="kgo" id="kMake" ${kurs.isMaking() ? "disabled" : ""}>Yeni ders hazırla</button>`}
+            <button class="kgo ghost" id="kRev">Tekrar${due ? ` · ${due} kart` : ""}</button>
+          </div>
+        </div>
+      </div>
+      ${lastNo ? `<h3>Ders ${lastNo} · düzeltmelerin</h3><div class="kfix">${d.geri[lastNo].slice(0, 3).map(([a, b, c]) => `<div><s>${esc(a)}</s><b>${esc(b)}</b><span class="muted">${esc(c)}</span></div>`).join("")}</div>`
+               : `<h3>Zayıf noktaların</h3><div class="kchips">${(d.profil.zayif || []).slice(0, 6).map((z) => `<span>${esc(z)}</span>`).join("")}</div>`}
+    </div>
+    <ol class="kplan">${d.plan.map(([a, b], i) => { const w = i + 1, st = w < curWeek || (!nx && w <= curWeek) ? "done" : w === curWeek ? "now" : ""; return `<li class="${st}"><i></i><div><b>${w}. ${esc(a)}</b><span>${esc(b)}</span></div></li>`; }).join("")}</ol>
+  </div>`;
+  $("kStart") && ($("kStart").onclick = () => kurs.startLesson());
+  $("kRev").onclick = () => kurs.startReview();
+  $("kMake") && ($("kMake").onclick = () => { kurs.makeLesson().then(renderKurs, (e) => alert(e.message)); renderKurs(); });
+}
+loaders.ingilizce = async () => { renderKurs(); if (Date.now() - kurs.data().sonSenk > 20 * 60000) kurs.sync().then(renderKurs, () => {}); };
+kurs.setOnChange(() => { if (currentScreen() === "ingilizce") renderKurs(); });
 window.addEventListener("jarvis-changed", (e) => { if (/notes|reminders|todo/.test(e.detail)) renderMemory(); });
 
 // ───────── Müzik (Spotify) ─────────
@@ -387,6 +426,8 @@ export function initScreens() {
   go(0, { auto: true });
   setTimeout(() => ["futbol", "hava", "piyasa", "haber"].forEach((id) => { lastLoad[id] = Date.now(); loaders[id]().catch(() => {}); }), 3000);
   renderMemory();
+  setTimeout(() => kurs.sync().then(() => renderKurs()).catch(() => {}), 6000);   // PC açıksa kurs eşitlenir
+  setInterval(() => kurs.sync().catch(() => {}), 30 * 60000);
   yt.setOnChange(() => refreshMusic());
   refreshMusic(); clearInterval(npTimer);
   npTimer = setInterval(() => { if ((yt.active() || spotify.connected()) && (currentScreen() === "muzik" || currentScreen() === "home")) refreshMusic(); }, 5000);

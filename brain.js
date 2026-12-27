@@ -2,6 +2,7 @@
 // Araçlar fonksiyon çağrısıyla yapılır; web araması ayrı bir "Google Search grounding" isteğidir
 // (bazı modellerde arama ile fonksiyon çağrısı aynı istekte birleşmiyor).
 import { notes, reminders, history, settings, archive, todo } from "./store.js";
+import * as kurs from "./kurs.js";
 import { pcCommand } from "./pc.js";
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
@@ -65,6 +66,7 @@ Araçlar:
 - Zor soru (hesap, plan, karşılaştırma, teknik sorun, tavsiye) → deep_think; gelen cevabı kısaltmadan, doğal bir dille aktar. Beklerken tek kısa cümle söyleyebilirsin ("Bir düşüneyim efendim").
 - Televizyon: "televizyonu aç/kapat", "TV'de YouTube aç", "kanalı 5 yap", "TV'nin sesini kıs" → tv_control. TV kapatma onaysız yapılabilir.
 - Video istatistikleri: "dünkü video kaç izlendi", "kanal nasıl gidiyor", "TikTok takipçim kaç" → video_stats. Sayıları yuvarlayıp doğal söyle (ör. "bin iki yüz izlenme"), en iyi videoyu ve artışı belirt; hepsini sıralama, en fazla 3 video say. Instagram sorulursa PC açıkken Claude'a baktırmayı öner (claude_code op=start, proje Futbol animasyon).
+- İngilizce kursu (sahibinin kendi kursu; nerede kaldığı aşağıdaki özette): "İngilizce çalışalım", "derse devam", "kaldığım yerden" → english_course op=lesson (ekranda ders açılır, kaldığı adımdan devam eder). "Kelime tekrarı / tekrar kartları" → op=review. "Nerede kalmıştım / kurs ne durumda" → özetten cevap ver, gerekirse op=status. "Bana soru sor / sözlü sına / İngilizce konuşalım" → op=practice ile kelimeleri ve kartları al, sonra SESLİ çalıştır: tek tek Türkçesini sor, İngilizce cevabını bekle, yanlışsa kısaca düzelt; konuşma pratiğinde İngilizce sor, cevabındaki hatayı Türkçe kısaca düzeltip doğrusunu söylet. Her sorudan sonra cevabı bekle, kendin cevaplama. "Yeni ders hazırla" → op=new_lesson. İngilizce kelimeleri İngilizce telaffuzla söyle.
 - Futbol videosu: "video yap/üret", "futbol videosu", "reels hazırla" → claude_code op=video (onay sorma, hemen başlat). Konu söylediyse task alanına yaz; söylemediyse boş bırak, Claude önce 3-4 haber önerir. Akış: Claude haberleri önerir → sen numaralı seçenekleri tek tek kısaca okuyup "hangisini yapalım?" diye sorarsın → seçimi op=reply ile iletirsin → Claude düz haber dilinde metni yazar → metni sahibine aynen okuyup onay sorarsın → "tamam/onaylıyorum" ya da düzeltmesini op=reply ile iletirsin → Claude sesi ve videoyu üretir. Claude ekranı/fareyi kullanacağı adım (CapCut) için izin isterse sahibine "bilgisayarı kullanacak, oyundaysan bekleyeyim mi?" diye sor. Video bitince sahibi "paylaş" derse: hangi videonun (konu) paylaşılacağını tek cümleyle söyleyip bir kez "Instagram, TikTok ve YouTube'a paylaşayım mı?" diye onay al; "evet" deyince claude_code op=reply ile task="paylaş" gönder. Sahibi açıkça istemeden asla paylaşım başlatma. Seçimi asla sahibinin yerine yapma.
 - Claude Code: "Jarvis, X projesinde şunu yap/düzelt/ekle" → claude_code op=start. Başlatmadan ÖNCE proje adını ve görevi tek cümleyle tekrar edip sahibinden "evet" onayı al. Proje adı belirsizse op=list ile klasörleri öğren, en yakınını sor. Başladıktan sonra "başladı, bitince haber vereceğim" de; sonucu Jarvis kendisi duyurur. "İş ne durumda" → op=status. Claude bir soru sorduysa ya da seçim istediyse (ör. "hangi konuyu üretelim?") sahibinin cevabını op=reply ile, task alanına cevabı yazarak ilet (id vermezsen son iş devam eder); bunun için yeniden onay sorma.
 - Ekran: "ekranda ne yazıyor", "Claude ne yazdı oku", "bilgisayardaki hatayı açıkla" → read_screen. Okunacak metni doğal bir dille, kısaltmadan söyle.
@@ -74,7 +76,7 @@ Araçlar:
 - Hafızan kalıcı. "Hatırla" denince, ya da sahibin hakkında kalıcı bir bilgi öğrenince (adı, işi, projeleri, tuttuğu takım, sevdiği/sevmediği şeyler, önemli tarihler) sormadan save_note ile kaydet. Aynı bilgiyi iki kez kaydetme.
 - "Geçen gün ne konuşmuştuk", "daha önce söylemiştim" gibi eski konuşmalar sorulursa ya da cevabı hatırlamıyorsan search_memory ile arşivde ara.
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
-- Ekranında sayfalar var: home (ana), futbol, haber, hava, piyasa (döviz/altın/kripto), hafiza (notlar ve alarmlar), muzik (Spotify), foto (fotoğraf çerçevesi), gece (gece saati). "Göster", "aç", "ekranı" denince ya da konuyla ilgili bir şey sorulunca (ör. hava detayı, puan durumu, dolar) show_screen ile ilgili sayfayı aç ve kısaca anlat. "Ana ekrana dön" denince show_screen home.
+- Ekranında sayfalar var: home (ana), futbol, haber, hava, piyasa (döviz/altın/kripto), ingilizce (İngilizce kursu), hafiza (notlar ve alarmlar), muzik (Spotify), foto (fotoğraf çerçevesi), gece (gece saati). "Göster", "aç", "ekranı" denince ya da konuyla ilgili bir şey sorulunca (ör. hava detayı, puan durumu, dolar) show_screen ile ilgili sayfayı aç ve kısaca anlat. "Ana ekrana dön" denince show_screen home.
 - "Beni uyandır", "alarm kur" denince set_alarm kullan (çalar, durdurulana kadar öter). "Hatırlat" denince set_reminder (bir kez söyler).
 - Müzik Jarvis'in içinde YouTube'dan çalar (uygulama değişmez). Sadece sahibi açıkça "Spotify'da" derse spotify=true ver. "Tarkan aç", "şu şarkıyı çal", "rock listesi aç" denince play_music (sanatçı için type=artist, liste için playlist, albüm için album, şarkı için track). "Durdur/devam/sıradaki/önceki" için music_control. "Ne çalıyor" için now_playing. Belirli bir şey söylenmezse sahibinin zevkine uygun bir çalma listesi ara (ör. "Türkçe pop").
 - Araç çağırdığında sonucu bekle; sonuç gelmeden sayı ya da bilgi uydurma, "bakıyorum" gibi dolgu cümlesi kurma.
@@ -88,7 +90,9 @@ Kalıcı notların:
 ${n}
 
 Kurulu hatırlatmalar:
-${r}`;
+${r}
+
+${kurs.summary()}`;
 }
 
 export const TOOLS = [{
@@ -149,7 +153,7 @@ export const TOOLS = [{
         text: { type: "STRING", description: "Hatırlatılacak şey" },
         repeat: { type: "STRING", description: "Tekrar: daily, weekdays, weekend ya da gün numaraları (0=Pazar…6=Cumartesi, örn. \"1,3,5\"). Tek seferlikse boş bırak." } }, required: ["time", "text"] } },
     { name: "show_screen", description: "Ekranda bir sayfayı animasyonla açar.",
-      parameters: { type: "OBJECT", properties: { screen: { type: "STRING", enum: ["home", "futbol", "haber", "hava", "piyasa", "hafiza", "muzik", "foto", "gece"] } }, required: ["screen"] } },
+      parameters: { type: "OBJECT", properties: { screen: { type: "STRING", enum: ["home", "futbol", "haber", "hava", "piyasa", "ingilizce", "hafiza", "muzik", "foto", "gece"] } }, required: ["screen"] } },
     { name: "set_alarm", description: "Belirli bir zamanda çalan, durdurulana kadar öten alarm kurar.",
       parameters: { type: "OBJECT", properties: {
         time: { type: "STRING", description: "ISO 8601, Türkiye saati, örn. 2026-12-28T07:00:00+03:00" },
@@ -159,6 +163,8 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı (sanatçı + şarkı adı en iyisi)" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] }, spotify: { type: "BOOLEAN", description: "Sadece sahibi açıkça Spotify'da çal derse true" } }, required: ["query"] } },
     { name: "music_control", description: "Çalan müziği yönetir.",
       parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["pause", "resume", "next", "previous"] } }, required: ["action"] } },
+    { name: "english_course", description: "Sahibinin İngilizce kursu (PC gerekmez). op: status (ayrıntılı durum), lesson (sıradaki/yarım dersi ekranda açar), review (tekrar kartlarını ekranda açar), practice (sözlü çalışma için bugünkü kelimeleri ve tekrar kartlarını verir), new_lesson (sıradaki kişisel dersi hazırlar, ~1 dk), sync (PC'den eşitle).",
+      parameters: { type: "OBJECT", properties: { op: { type: "STRING", enum: ["status", "lesson", "review", "practice", "new_lesson", "sync"] } }, required: ["op"] } },
     { name: "video_stats", description: "90+ Futbol kanalının video istatistikleri: YouTube Shorts videolarının izlenme/beğenisi (son videolar, en iyisi, son 24 saat, önceki kontrolden beri artış) ve TikTok takipçi/beğeni sayısı ve artışı. PC gerekmez.", parameters: { type: "OBJECT", properties: {} } },
     { name: "show_video", description: "Futbol animasyon projesinde üretilen en son videoyu tablette tam ekran açıp oynatır (\"son videoyu göster/izlet\"). Bilgisayar açık olmalı.", parameters: { type: "OBJECT", properties: {} } },
     { name: "now_playing", description: "Şu an ne çaldığını söyler.", parameters: { type: "OBJECT", properties: {} } },
@@ -433,6 +439,22 @@ export async function runTool(name, args, key, model, onEvent) {
       catch (e) { return { error: e.message }; }
     }
     case "music_control": try { await ui.musicControl(args.action); return { ok: true }; } catch (e) { return { error: e.message }; }
+    case "english_course": {
+      if (!kurs.ready() && args.op !== "sync") { const r = await kurs.sync(); if (!r.ok) return { error: "Kurs henüz bu cihaza inmedi; bilgisayar açıkken otomatik iner.", ayrinti: r.error }; }
+      const d = kurs.data();
+      switch (args.op) {
+        case "sync": return await kurs.sync();
+        case "lesson": { ui.showScreen?.("ingilizce"); const ok = kurs.startLesson(); return ok ? { ok: true, not: "Ders ekranda açıldı. Kısaca cesaretlendir, sonra sus." } : { error: "Hazır ders yok", oneri: "new_lesson ile hazırlayabilirim" }; }
+        case "review": { ui.showScreen?.("ingilizce"); kurs.startReview(); return { ok: true, kart: kurs.dueCards(d).length }; }
+        case "new_lesson": { ui.showScreen?.("ingilizce"); const L = await kurs.makeLesson(); return { ok: true, ders: L.no, baslik: L.baslik, konu: L.konu }; }
+        case "practice": {
+          const nx = kurs.nextLesson(d), last = Object.keys(d.bitenler).map(Number).sort((a, b) => b - a)[0];
+          const words = [last && d.dersler[last], nx].filter(Boolean).flatMap((L) => L.adimlar.flatMap((a) => a.kelimeler || [])).slice(0, 20);
+          return { tekrar_kartlari: kurs.dueCards(d).slice(0, 10).map((c) => ({ soru: c.soru, cevap: c.cevap[0] })), kelimeler: words.map(([en, tr]) => ({ en, tr })), konu: nx?.konu, zayif: d.profil.zayif };
+        }
+        default: return { ozet: kurs.summary(), plan: d.plan.map((p, i) => `${i + 1}. hafta: ${p[0]} (${p[1]})`), son_duzeltmeler: Object.entries(d.geri).slice(-1)[0]?.[1] };
+      }
+    }
     case "video_stats": {
       onEvent?.("search", "istatistiklere bakıyorum");
       const { videoStats } = await import("./stats.js");
