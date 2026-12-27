@@ -41,7 +41,7 @@ export function summary() {
   const a = d.aktif && d.dersler[d.aktif.no] ? `Yarım kalan: Ders ${d.aktif.no} (${d.dersler[d.aktif.no].konu}), adım ${d.aktif.a + 1}/${d.dersler[d.aktif.no].adimlar.length}.` : "";
   const last = Object.entries(d.bitenler).sort((x, y) => String(y[1].tarih).localeCompare(String(x[1].tarih)))[0];
   const yanlis = last ? (last[1].yanlislar || []).slice(0, 4).join(" | ") : "";
-  return `İngilizce kursu (sahibinin kendi projesi): seviye ${d.profil.seviye || "?"}, hedef ${d.profil.hedef || "?"}, ${d.asama}. aşama. Biten ders: ${done}. ` +
+  return (ov ? "ŞU AN EKRANDA İNGİLİZCE DERS/TEKRAR PENCERESİ AÇIK. " : "") + `İngilizce kursu (sahibinin kendi projesi): seviye ${d.profil.seviye || "?"}, hedef ${d.profil.hedef || "?"}, ${d.asama}. aşama. Biten ders: ${done}. ` +
     (s ? `Sıradaki: Ders ${s.no} "${s.baslik}" (${s.konu}, hafta ${s.hafta}/${d.plan.length}). ` : "Hazır ders kalmadı (yenisi hazırlanabilir). ") + a +
     ` Bugün tekrar bekleyen kart: ${due}. Zayıf noktalar: ${(d.profil.zayif || []).slice(0, 5).join(", ")}.` +
     (last ? ` Son biten ders ${last[0]} (${String(last[1].tarih).slice(0, 10)}); yanlış yaptıkları: ${yanlis || "yok"}.` : "") +

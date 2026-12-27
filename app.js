@@ -11,6 +11,7 @@ import { pull as pullMemory } from "./sync.js";
 import { initScreens, go, ringAlarm, stopAlarm, alarmRinging, isNight, currentScreen, refreshMusic, nowPlayingCache } from "./screens.js";
 import * as spotify from "./spotify.js";
 import * as yt from "./yt.js";
+import * as kurs from "./kurs.js";
 import { initOrb, setOrbState } from "./orb.js";
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +41,9 @@ function state(s, label) {
 }
 
 // Jarvis'in araçlarının arayüze dokunduğu yerler
-ui.showScreen = (id) => go(id);
+// Sayfa değişince önde açık kalan tam ekran pencereler (ders, video) kapanır; yoksa arkada değişir, görünmez
+ui.closeOverlays = () => { let n = 0; if (kurs.playerOpen()) { kurs.closePlayer(); n++; } const v = document.getElementById("vidov"); if (v) { v.querySelector(".vx")?.click(); n++; } return n; };
+ui.showScreen = (id) => { ui.closeOverlays(); return go(id); };
 // iOS'ta mikrofon açılınca/yeniden açılınca diğer uygulamaların sesi (Spotify) durur ve
 // Spotify çalınca Jarvis'in sesi kesilir. Bu yüzden: önce Jarvis konuşur, oturum kapanır, sonra müzik başlar.
 let pendingPlay = null;
