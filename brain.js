@@ -221,6 +221,7 @@ export async function runTool(name, args, key, model, onEvent) {
       const t = new Date(args.time);
       if (isNaN(t)) return { error: "Geçersiz zaman" };
       const id = reminders.add(t.toISOString(), args.label || "Alarm", "alarm"); onEvent?.("changed");
+      window.__dlog?.("alarm_kuruldu", { arg: args.time, at: t.toISOString() });
       return { ok: true, id, kurulan: t.toLocaleString("tr-TR") };
     }
     case "play_music": {

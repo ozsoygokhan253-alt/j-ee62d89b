@@ -16,7 +16,7 @@ function loadOrt() {
 }
 
 export class WakeWord {
-  constructor({ onWake, threshold = 0.35 }) { this.onWake = onWake; this.th = threshold; this.paused = false; this.last = 0; }
+  constructor({ onWake, threshold = 0.3 }) { this.onWake = onWake; this.th = threshold; this.paused = false; this.last = 0; }
   async init() {
     const ort = await loadOrt();
     ort.env.wasm.wasmPaths = new URL("wake/", location.href).href;
