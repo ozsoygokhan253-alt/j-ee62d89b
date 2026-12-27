@@ -98,7 +98,7 @@ setInterval(async () => {
     for (const j of r.isler || []) {
       if (!claudeJobs.has(j.id) || j.durum === "calisiyor") continue;
       claudeJobs.delete(j.id);
-      ui.announce(`[Duyuru] Bilgisayardaki Claude Code işi ${j.durum === "bitti" ? "bitti" : "hata verdi"} (proje: ${j.proje}, ${j.dakika} dk). Claude'un özeti: ${j.sonuc}\nBunu sahibine kısaca, doğal Türkçeyle söyle. Soru sorma.`);
+      ui.announce(`[Duyuru] Bilgisayardaki Claude Code işi ${j.durum === "bitti" ? "bitti" : "hata verdi"} (proje: ${j.proje}, ${j.dakika} dk, iş id: ${j.id}). Claude'un cevabı: ${j.sonuc}\nBunu sahibine kısaca, doğal Türkçeyle söyle (başlıkları ve işaretleri okuma). Claude bir seçim ya da cevap bekliyorsa seçenekleri kısaca sayıp sahibine sor; cevabını claude_code op=reply ile iletirsin.`);
     }
   } catch (e) { console.warn("claude durum", e); }
 }, 20000);
