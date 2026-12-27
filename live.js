@@ -87,9 +87,19 @@ export function micHealth() {
   const t = mic?.stream.getAudioTracks()[0];
   return { ctx: ctx?.state || "yok", track: t ? (t.readyState + (t.muted ? "/sessiz" : "")) : "yok", fps };
 }
-export async function repairMic() {
+// level 1: ses motorunu dürt; level 2: mikrofonu tamamen kapatıp yeniden aç
+// (Spotify gibi başka bir uygulamadan dönünce iOS mikrofonu "açık" gösterip hiç ses vermeyebiliyor)
+export async function repairMic(level = 1) {
   if (!ctx || micHeld) return;
+  if (level >= 2 && mic) {
+    try { mic.src.disconnect(); mic.node.disconnect(); mic.mute.disconnect(); } catch {}
+    mic.stream.getTracks().forEach((t) => t.stop());
+    mic = null;
+    await ctx.resume().catch(() => {});
+    return getMic();
+  }
   if (ctx.state !== "running") await ctx.resume().catch(() => {});
+  else { await ctx.suspend().catch(() => {}); await ctx.resume().catch(() => {}); }
   const t = mic?.stream.getAudioTracks()[0];
   if (mic && (!t || t.readyState !== "live")) await getMic();
 }

@@ -202,6 +202,7 @@ async function startLive(text, { oneShot = false } = {}) {
 // Hızlı modda yerel uyandırma kelimesi; olmazsa Safari ses tanımasına düş.
 let localWake = false, wakeObj = null;
 // Mikrofon gözcüsü: kare gelmiyorsa onar, durumu Sistem panelinde göster
+let micDead = 0;
 setInterval(async () => {
   if (!localWake || micIsHeld()) {
     if (Date.now() - (window.__lastMicLog || 0) > 30000) { window.__lastMicLog = Date.now(); dlog("durum", { localWake, held: micIsHeld(), music: musicHold, status: $("status").textContent }); }
@@ -209,7 +210,7 @@ setInterval(async () => {
   }
   const h = micHealth();
   if (Date.now() - (window.__lastMicLog || 0) > 30000 || h.fps < 5) { window.__lastMicLog = Date.now(); dlog("mic", { ...h, peak: +(wakeObj?.peak ?? 0).toFixed(3), wake: wakeObj?.paused ? "bekle" : "dinle", busy, live: !!live, status: $("status").textContent }); }
-  if (h.fps < 5) await repairMic();
+  if (h.fps < 5) { micDead++; await repairMic(micDead >= 2 ? 2 : 1); if (micDead >= 2) { dlog("mic_onar", { seviye: 2 }); micDead = 0; } } else micDead = 0;
   const m = $("micdiag") || Object.assign(document.createElement("div"), { id: "micdiag" });
   if (!m.parentNode) $("sys").appendChild(m);
   m.innerHTML = `<small>Mikrofon: ${h.fps > 5 ? "çalışıyor" : "SES GELMİYOR"} · ${h.fps}/sn · ses: ${h.ctx} · iz: ${h.track} · uyandırma: ${wakeObj?.paused ? "beklemede" : "dinliyor"} · en yüksek: ${(wakeObj?.peak ?? 0).toFixed(2)}</small>`;
@@ -296,7 +297,12 @@ let wakeLock = null;
 async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { keepAwake(); if (!musicHold && !busy && !live) ear?.resume(false); } });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  keepAwake();
+  // Başka uygulamadan (Spotify) dönüldü: müzik bitmişse mikrofonu baştan aç
+  if (!musicHold && !busy && !live) { if (!micIsHeld()) repairMic(2).then(() => ear?.resume(false)); else ear?.resume(false); }
+});
 
 // --- Ayarlar ---
 const form = $("settingsForm");
