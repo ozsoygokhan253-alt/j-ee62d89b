@@ -78,29 +78,38 @@ export async function nowPlaying() {
   };
 }
 
-// Çalan cihaz yoksa: iPad'i (ya da bulunan ilk cihazı) seç
+// Cihaz seçimi: çalan cihaz varsa o; yoksa iPad/telefon; o da yoksa bulunan ilk cihaz.
 async function ensureDevice() {
   const d = (await api("me/player/devices"))?.devices || [];
-  if (d.find((x) => x.is_active)) return null;
-  const pick = d.find((x) => /ipad|tablet/i.test(x.name + x.type)) || d[0];
-  if (!pick) throw Object.assign(new Error("Açık bir Spotify cihazı yok. iPad'de Spotify uygulamasını bir kez aç."), { noDevice: true });
-  return pick.id;
+  const active = d.find((x) => x.is_active);
+  if (active) return { id: null, name: active.name };
+  const pick = d.find((x) => /tablet|smartphone/i.test(x.type) || /ipad/i.test(x.name)) || d[0];
+  if (!pick) throw Object.assign(new Error("Spotify cihazı yok"), { noDevice: true });
+  return { id: pick.id, name: pick.name };
 }
 
 /** Arayıp çalar. type: track | artist | album | playlist */
 export async function playSearch(query, type = "track") {
   const types = type === "track" ? "track" : type;
-  const r = await api("search", { query: { q: query, type: types, limit: 5, market: "from_token" } });
+  const r = await api("search", { query: { q: query, type: types, limit: 5, market: "TR" } });
   const item = r?.[types + "s"]?.items?.find(Boolean);
   if (!item) return null;
-  const device_id = await ensureDevice();
+  const label = type === "track" ? `${item.name} – ${(item.artists || []).map((a) => a.name).join(", ")}` : item.name;
+  let dev;
+  try { dev = await ensureDevice(); }
+  catch (e) {
+    if (!e.noDevice) throw e;
+    // iOS, arka plandaki Spotify uygulamasını uyutur; uyandırmak için uygulamada doğrudan aç
+    location.href = item.uri;
+    return `${label} (Spotify uygulamasında açtım, çal'a basmanız gerekebilir)`;
+  }
   const body = type === "track" ? { uris: [item.uri] } : { context_uri: item.uri };
-  await api("me/player/play", { method: "PUT", body, query: device_id ? { device_id } : undefined });
-  return type === "track" ? `${item.name} – ${(item.artists || []).map((a) => a.name).join(", ")}` : item.name;
+  await api("me/player/play", { method: "PUT", body, query: dev.id ? { device_id: dev.id } : undefined });
+  return `${label}, ${dev.name} üzerinde`;
 }
 
 export async function control(action) {
-  if (action === "resume") { const device_id = await ensureDevice(); return api("me/player/play", { method: "PUT", query: device_id ? { device_id } : undefined }); }
+  if (action === "resume") { const dev = await ensureDevice(); return api("me/player/play", { method: "PUT", query: dev.id ? { device_id: dev.id } : undefined }); }
   if (action === "pause") return api("me/player/pause", { method: "PUT" });
   if (action === "next") return api("me/player/next", { method: "POST" });
   if (action === "previous") return api("me/player/previous", { method: "POST" });
