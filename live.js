@@ -159,7 +159,7 @@ export class LiveSession {
         this._message(m);
       };
       ws.onclose = (e) => {
-        if (!this.ready && !this.closed && mi + 1 < LIVE_MODELS.length && /model|not found|supported/i.test(e.reason)) {
+        if (!this.ready && !this.closed && mi + 1 < LIVE_MODELS.length && /model|not found|supported|quota|exceeded|exhausted|unavailable|overloaded/i.test(e.reason)) {
           return this._connect(mi + 1).then(resolve, reject);   // model yoksa sıradakini dene
         }
         if (!this.ready) reject(new Error(`Live bağlantısı kurulamadı (${e.code}) ${e.reason || ""}`.trim()));

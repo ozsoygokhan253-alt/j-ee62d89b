@@ -188,9 +188,12 @@ async function startLive(text) {
 let localWake = false, wakeObj = null;
 // Mikrofon gözcüsü: kare gelmiyorsa onar, durumu Sistem panelinde göster
 setInterval(async () => {
-  if (!localWake || micIsHeld()) { dlog("durum", { localWake, held: micIsHeld(), music: musicHold, status: $("status").textContent }); return; }
+  if (!localWake || micIsHeld()) {
+    if (Date.now() - (window.__lastMicLog || 0) > 30000) { window.__lastMicLog = Date.now(); dlog("durum", { localWake, held: micIsHeld(), music: musicHold, status: $("status").textContent }); }
+    return;
+  }
   const h = micHealth();
-  dlog("mic", { ...h, peak: +(wakeObj?.peak ?? 0).toFixed(3), wake: wakeObj?.paused ? "bekle" : "dinle", busy, live: !!live, status: $("status").textContent });
+  if (Date.now() - (window.__lastMicLog || 0) > 30000 || h.fps < 5) { window.__lastMicLog = Date.now(); dlog("mic", { ...h, peak: +(wakeObj?.peak ?? 0).toFixed(3), wake: wakeObj?.paused ? "bekle" : "dinle", busy, live: !!live, status: $("status").textContent }); }
   if (h.fps < 5) await repairMic();
   const m = $("micdiag") || Object.assign(document.createElement("div"), { id: "micdiag" });
   if (!m.parentNode) $("sys").appendChild(m);

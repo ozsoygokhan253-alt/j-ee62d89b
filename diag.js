@@ -13,7 +13,7 @@ async function flush() {
   try { await fetch(`/api/log?id=${id}`, { method: "POST", body: JSON.stringify(batch) }); }
   catch { q.unshift(...batch); }
 }
-setInterval(flush, 8000);
+setInterval(flush, 60000);   // Netlify ücretsiz kotası: ayda 125 bin çağrı; dakikada 1 = ~43 bin
 window.addEventListener("error", (e) => dlog("hata", { msg: String(e.message).slice(0, 300) }));
 window.addEventListener("unhandledrejection", (e) => dlog("hata", { msg: String(e.reason?.message || e.reason).slice(0, 300) }));
 const w = console.warn.bind(console);

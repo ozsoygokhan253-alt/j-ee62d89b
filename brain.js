@@ -61,13 +61,14 @@ Konuşma tarzı:
 
 Araçlar:
 - Sahibi teşekkür edip ya da "sağ ol", "eyvallah", "görüşürüz", "bu kadar" deyip konuşmayı bitirirse MUTLAKA end_conversation aracını çağır, sonra tek kısa veda cümlesi söyle; "başka bir şey" diye soru sorma.
-- Güncel bilgi gerekiyorsa tahmin etme: hava için get_weather, maç ve skor için football, lig sıralaması/puan durumu için league_table, haber ve diğer güncel şeyler için web_search kullan.
+- Güncel bilgi gerekiyorsa ASLA tahmin etme ve "bilmiyorum" demeden önce mutlaka araç kullan: hava için get_weather; bir takımın maçları/skorları için football; bugünün maçları ve canlı skor için todays_matches; lig sıralaması için league_table; dolar/euro/altın/bitcoin için market; namaz vakitleri için prayer_times; haber ve diğer güncel şeyler için web_search kullan.
 - Hafızan kalıcı. "Hatırla" denince, ya da sahibin hakkında kalıcı bir bilgi öğrenince (adı, işi, projeleri, tuttuğu takım, sevdiği/sevmediği şeyler, önemli tarihler) sormadan save_note ile kaydet. Aynı bilgiyi iki kez kaydetme.
 - "Geçen gün ne konuşmuştuk", "daha önce söylemiştim" gibi eski konuşmalar sorulursa ya da cevabı hatırlamıyorsan search_memory ile arşivde ara.
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
 - Ekranında sayfalar var: home (ana), futbol, haber, hava, piyasa (döviz/altın/kripto), hafiza (notlar ve alarmlar), muzik (Spotify), foto (fotoğraf çerçevesi), gece (gece saati). "Göster", "aç", "ekranı" denince ya da konuyla ilgili bir şey sorulunca (ör. hava detayı, puan durumu, dolar) show_screen ile ilgili sayfayı aç ve kısaca anlat. "Ana ekrana dön" denince show_screen home.
 - "Beni uyandır", "alarm kur" denince set_alarm kullan (çalar, durdurulana kadar öter). "Hatırlat" denince set_reminder (bir kez söyler).
 - Müzik Spotify'dan çalar. "Tarkan aç", "şu şarkıyı çal", "rock listesi aç" denince play_music (sanatçı için type=artist, liste için playlist, albüm için album, şarkı için track). "Durdur/devam/sıradaki/önceki" için music_control. "Ne çalıyor" için now_playing. Belirli bir şey söylenmezse sahibinin zevkine uygun bir çalma listesi ara (ör. "Türkçe pop").
+- Araç çağırdığında sonucu bekle; sonuç gelmeden sayı ya da bilgi uydurma, "bakıyorum" gibi dolgu cümlesi kurma.
 - Bir işlem istendiğinde (müzik açma, alarm, ekran, hava vb.) HER SEFERİNDE ilgili aracı çağır. Daha önce bir hata almış olsan bile bunu hatırlayıp tekrarlama; durum değişmiş olabilir, aracı yeniden dene ve sadece aracın şimdi döndürdüğü sonucu söyle.
 - Sahibinin Spotify Premium hesabı var.
 - Mesaj gönderme, satın alma gibi şeyleri yapamazsın; dürüstçe söyle.
@@ -91,6 +92,12 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { league: { type: "STRING", enum: ["super_lig", "1_lig", "premier_league", "la_liga", "serie_a", "bundesliga", "ligue_1", "champions_league", "europa_league"], description: "Boşsa Süper Lig" } } } },
     { name: "end_conversation", description: "Sahibi teşekkür edince, 'tamam', 'sağ ol', 'eyvallah', 'görüşürüz', 'kapat', 'bu kadar' gibi konuşmayı bitiren bir şey söyleyince çağır: kısa bir veda cümlesinden sonra Jarvis dinlemeyi bırakır ve tekrar 'Jarvis' denmesini bekler.",
       parameters: { type: "OBJECT", properties: {} } },
+    { name: "todays_matches", description: "Bir ligde bugünün (ya da verilen tarihin) maçlarını, saatlerini ve CANLI skorları verir. 'Bugün hangi maçlar var', 'maç kaç kaç', 'akşam maç var mı' sorularında kullan.",
+      parameters: { type: "OBJECT", properties: { league: { type: "STRING", enum: ["super_lig", "1_lig", "premier_league", "la_liga", "serie_a", "bundesliga", "ligue_1", "champions_league", "europa_league"] }, date: { type: "STRING", description: "YYYY-MM-DD; boşsa bugün" } } } },
+    { name: "market", description: "Anlık dolar, euro, sterlin, gram altın, bitcoin ve ethereum fiyatlarını (TL) ve 24 saatlik değişimi verir. Döviz/altın/kripto ve çevirme hesapları için kullan.",
+      parameters: { type: "OBJECT", properties: {} } },
+    { name: "prayer_times", description: "Bir şehrin bugünkü (ya da verilen tarihin) namaz vakitlerini (Diyanet yöntemi) verir: imsak, güneş, öğle, ikindi, akşam, yatsı.",
+      parameters: { type: "OBJECT", properties: { city: { type: "STRING", description: "Boşsa sahibinin şehri" }, date: { type: "STRING", description: "YYYY-MM-DD; boşsa bugün" } } } },
     { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
       parameters: { type: "OBJECT", properties: { url: { type: "STRING" } }, required: ["url"] } },
     { name: "save_note", description: "Sahibi hakkında kalıcı bir notu hafızaya yazar.",
@@ -121,23 +128,19 @@ export const TOOLS = [{
 
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status}`); return r.json(); }
 
-async function webSearch(query, key, model) {
-  // 1) Google araması (ücretli projelerde çalışır; ücretsiz kotada 429 verir, o zaman sessizce geç)
-  try {
-    const j = await call(`models/${model}:generateContent`, {
-      contents: [{ role: "user", parts: [{ text: `Türkçe, kısa ve somut özetle (tarih ve sayılarla): ${query}` }] }],
-      tools: [{ google_search: {} }],
-    }, key);
-    const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("");
-    if (text) return { source: "google", result: text };
-  } catch { /* ücretsiz kotada arama yok */ }
-  // 2) Bing Haberler (sorguya göre) + TRT manşetleri + Vikipedi. Tarayıcı CORS'u için r.jina.ai okuyucusu kullanılır.
+const jina = (u) => fetch(`https://r.jina.ai/${u}`, { headers: { Accept: "text/plain" } })
+  .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
+  .then((t) => t.replace(/^[\s\S]*?Markdown Content:\s*/, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\n{2,}/g, "\n"));
+// Bing sonuç sayfasını sade metne çevir: başlık + özet (bağlantı adreslerini at)
+const cleanBing = (t) => t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*/g, "").replace(/Devamını oku/g, "")
+  .replace(/^\s*\d+\.\s+##\s*/gm, "• ").replace(/\n\s*\n/g, "\n").trim();
+
+async function webSearch(query) {
+  // Ücretsiz kotada Google araması kapalı; Bing web + Bing Haberler + Vikipedi (tarayıcı CORS'u için r.jina.ai)
   const out = {};
-  const jina = (u) => fetch(`https://r.jina.ai/${u}`, { headers: { Accept: "text/plain" } })
-    .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
-    .then((t) => t.replace(/^[\s\S]*?Markdown Content:\s*/, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\n{2,}/g, "\n"));
   const gundem = /gündem|manşet|bugün.*haber|son dakika/i.test(query);
-  const [news, headlines, wiki] = await Promise.allSettled([
+  const [web, news, headlines, wiki, gnews] = await Promise.allSettled([
+    jina(`https://www.bing.com/search?q=${encodeURIComponent(query).replace(/%20/g, "+")}&setlang=tr&cc=TR`).then(cleanBing),
     jina(`https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss&setlang=tr&cc=TR`),
     gundem ? jina("https://www.trthaber.com/manset_articles.rss") : Promise.resolve(null),
     getJSON(`https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*&srlimit=2`)
@@ -146,11 +149,15 @@ async function webSearch(query, key, model) {
         const sum = await getJSON(`https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t)}`);
         return `${t}: ${sum.extract}`;
       }),
+    jina(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=tr&gl=TR&ceid=TR:tr`),
   ]);
-  if (news.status === "fulfilled") out.news = news.value.slice(0, 3000);
-  if (headlines.status === "fulfilled" && headlines.value) out.trt_headlines = headlines.value.slice(0, 2500);
-  if (wiki.status === "fulfilled" && wiki.value) out.wikipedia = wiki.value.slice(0, 1200);
-  return Object.keys(out).length ? out : { error: "Arama sonucu alınamadı" };
+  const words = query.toLocaleLowerCase("tr").split(/\s+/).filter((w) => w.length > 3);
+  if (web.status === "fulfilled" && words.some((w) => web.value.toLocaleLowerCase("tr").includes(w)) && !/sonuç yok|işlenemiyor/.test(web.value)) out.web = web.value.slice(0, 3000);
+  if (gnews.status === "fulfilled") out.google_news = gnews.value.replace(/\(https?:[^)]*\)/g, "").replace(/\[https?:[^\]]*\]/g, "").replace(/\n\[[^\]]*\][^\n]*/g, "").slice(0, 2000);
+  if (news.status === "fulfilled") out.news = news.value.slice(0, 1800);
+  if (headlines.status === "fulfilled" && headlines.value) out.trt_headlines = headlines.value.slice(0, 2000);
+  if (wiki.status === "fulfilled" && wiki.value) out.wikipedia = wiki.value.slice(0, 1000);
+  return Object.keys(out).length ? { ...out, not: "Sonuçlardaki en güncel ve tutarlı bilgiyi kullan, tarihlerine dikkat et." } : { error: "Arama sonucu alınamadı" };
 }
 
 const WMO = { 0: "açık", 1: "az bulutlu", 2: "parçalı bulutlu", 3: "kapalı", 45: "sisli", 48: "sisli", 51: "çisenti", 53: "çisenti", 55: "çisenti",
@@ -167,7 +174,59 @@ async function getWeather(city, days = 3) {
   };
 }
 
+const ESPN = "https://site.web.api.espn.com/apis/site/v2/sports/soccer";
+const ESPN_SEARCH_LEAGUES = ["tur.1", "tur.2", "eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "por.1", "ned.1"];
+const ESPN_CUPS = ["uefa.champions", "uefa.europa", "uefa.europa.conf", "tur.cup", "fifa.world", "uefa.nations", "fifa.worldq.uefa"];
+const normName = (x) => String(x || "").toLocaleLowerCase("tr").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(sk|fk|jk|fc|cf|ac)\b/g, "").replace(/[^a-z0-9]/g, "");
+const trTime = (iso) => new Date(iso).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+let espnTeams = null;
+async function espnFindTeam(name) {
+  if (!espnTeams) {
+    // /teams uç noktası tarayıcıya kapalı (CORS yok); takım listesini puan durumundan çıkar
+    const lists = await Promise.all(ESPN_SEARCH_LEAGUES.map((l) => getJSON(`https://site.web.api.espn.com/apis/v2/sports/soccer/${l}/standings`)
+      .then((d) => (d.children || []).flatMap((ch) => (ch.standings?.entries || []).map((e) => ({ ...e.team, league: l })))).catch(() => [])));
+    espnTeams = lists.flat();
+  }
+  const q = normName(name);
+  const aliases = { gs: "galatasaray", cimbom: "galatasaray", fb: "fenerbahce", bjk: "besiktas", ts: "trabzonspor", basaksehir: "istanbulbasaksehir", rize: "caykurrizespor", rizespor: "caykurrizespor", realmadrid: "realmadrid", barca: "barcelona", manu: "manchesterunited", mancity: "manchestercity" };
+  const qq = aliases[q] || q;
+  return espnTeams.find((t) => normName(t.displayName) === qq) || espnTeams.find((t) => normName(t.displayName).includes(qq) || qq.includes(normName(t.displayName)))
+    || espnTeams.find((t) => normName(t.shortDisplayName).includes(qq));
+}
+function espnEvent(e) {
+  const c = e.competitions?.[0] || {};
+  const teams = (c.competitors || []).sort((a, b) => (a.homeAway === "home" ? -1 : 1));
+  const sc = (x) => (typeof x.score === "object" ? x.score?.displayValue : x.score);
+  return { mac: teams.map((x) => x.team?.displayName).join(" - "), skor: teams.every((x) => sc(x) != null) ? teams.map(sc).join("-") : null,
+    durum: c.status?.type?.description, turnuva: e.league?.name || e.season?.displayName, tarih_tr: trTime(e.date), iso: e.date };
+}
+async function espnFootball(team) {
+  const t = await espnFindTeam(team);
+  if (!t) return null;
+  const leagues = [t.league, ...ESPN_CUPS];
+  const all = (await Promise.all(leagues.flatMap((l) => [
+    getJSON(`${ESPN}/${l}/teams/${t.id}/schedule`).then((d) => d.events || []).catch(() => []),
+    getJSON(`${ESPN}/${l}/teams/${t.id}/schedule?fixture=true`).then((d) => d.events || []).catch(() => []),
+  ]))).flat();
+  const seen = new Set(); const ev = all.filter((e) => !seen.has(e.id) && seen.add(e.id)).sort((a, b) => a.date.localeCompare(b.date));
+  const now = Date.now();
+  const past = ev.filter((e) => e.competitions?.[0]?.status?.type?.completed);
+  const live = ev.filter((e) => e.competitions?.[0]?.status?.type?.state === "in");
+  const next = ev.filter((e) => new Date(e.date) > now && !e.competitions?.[0]?.status?.type?.completed);
+  return { takim: t.displayName, canli: live.map(espnEvent), son_maclar: past.slice(-4).reverse().map(espnEvent), siradaki_maclar: next.slice(0, 4).map(espnEvent),
+    not: "Saatler Türkiye saatidir. Takım adları İngilizce yazımla gelir." };
+}
+// Bugünün (veya verilen günün) maçları ve canlı skorlar
+export async function matchesOn(league = "super_lig", date) {
+  const slug = ESPN_LEAGUES[league] || "tur.1";
+  const d = date ? `?dates=${String(date).replace(/-/g, "").slice(0, 8)}` : "";
+  const j = await getJSON(`${ESPN}/${slug}/scoreboard${d}`);
+  return { lig: j.leagues?.[0]?.name, maclar: (j.events || []).map(espnEvent), not: (j.events || []).length ? undefined : "Bu tarihte maç yok." };
+}
+
 async function football(team) {
+  const e = await espnFootball(team).catch(() => null);
+  if (e) return e;
   const SDB = "https://www.thesportsdb.com/api/v1/json/123";
   const t = (await getJSON(`${SDB}/searchteams.php?t=${encodeURIComponent(team)}`)).teams?.find((x) => x.strSport === "Soccer");
   if (!t) return { error: "Takım bulunamadı" };
@@ -195,6 +254,32 @@ export async function leagueTable(league = "super_lig") {
   return { lig: d.name, sezon: d.seasons?.[0]?.displayName, gruplar: groups, not: "Takım adları İngilizce yazımla (Fenerbahce = Fenerbahçe, Besiktas = Beşiktaş)." };
 }
 
+async function market() {
+  const [cg, fx] = await Promise.all([
+    getJSON("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether,tether-gold&vs_currencies=try,usd&include_24hr_change=true").catch(() => null),
+    getJSON("https://api.frankfurter.dev/v1/latest?base=USD&symbols=TRY,EUR,GBP").catch(() => null),
+  ]);
+  const usdTry = cg?.tether?.try || fx?.rates?.TRY;
+  const out = { tarih: new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" }) };
+  if (usdTry) out.dolar_tl = +usdTry.toFixed(3);
+  if (fx?.rates && usdTry) { out.euro_tl = +(usdTry / fx.rates.EUR).toFixed(3); out.sterlin_tl = +(usdTry / fx.rates.GBP).toFixed(3); }
+  if (cg?.["tether-gold"]?.try) out.gram_altin_tl = Math.round(cg["tether-gold"].try / 31.1035);
+  if (cg?.bitcoin) out.bitcoin = { tl: cg.bitcoin.try, usd: cg.bitcoin.usd, degisim_24s: +cg.bitcoin.usd_24h_change.toFixed(2) };
+  if (cg?.ethereum) out.ethereum = { tl: cg.ethereum.try, usd: cg.ethereum.usd, degisim_24s: +cg.ethereum.usd_24h_change.toFixed(2) };
+  out.not = "Dolar anlık piyasa (USDT/TL) kuru; euro ve sterlin ECB çaprazından hesaplandı. Gram altın uluslararası ons fiyatından hesaplanır, kuyumcu fiyatı biraz farklı olabilir.";
+  return out;
+}
+
+async function prayerTimes(city, date) {
+  const c = city || settings.get().city || "İstanbul";
+  const d = date ? new Date(date) : new Date();
+  const ds = `${String(d.getDate()).padStart(2, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${d.getFullYear()}`;
+  const j = await getJSON(`https://api.aladhan.com/v1/timingsByCity/${ds}?city=${encodeURIComponent(c)}&country=Turkey&method=13`);
+  const t = j.data?.timings || {};
+  return { sehir: c, tarih: j.data?.date?.readable, hicri: `${j.data?.date?.hijri?.day} ${j.data?.date?.hijri?.month?.en} ${j.data?.date?.hijri?.year}`,
+    imsak: t.Imsak, gunes: t.Sunrise, ogle: t.Dhuhr, ikindi: t.Asr, aksam: t.Maghrib, yatsi: t.Isha };
+}
+
 async function readPage(url) {
   const r = await fetch(`https://r.jina.ai/${url}`, { headers: { Accept: "text/plain" } });
   return r.ok ? { text: (await r.text()).slice(0, 6000) } : { error: `Sayfa okunamadı (${r.status})` };
@@ -202,9 +287,12 @@ async function readPage(url) {
 
 export async function runTool(name, args, key, model, onEvent) {
   switch (name) {
-    case "web_search": onEvent?.("search", args.query); return webSearch(args.query, key, model);
+    case "web_search": onEvent?.("search", args.query); return webSearch(args.query);
     case "get_weather": onEvent?.("search", "hava durumu"); return getWeather(args.city, args.days);
     case "football": onEvent?.("search", args.team); return football(args.team);
+    case "todays_matches": onEvent?.("search", "maç programı"); return matchesOn(args.league, args.date);
+    case "market": onEvent?.("search", "piyasalar"); return market();
+    case "prayer_times": onEvent?.("search", "namaz vakitleri"); return prayerTimes(args.city, args.date);
     case "league_table": onEvent?.("search", "puan durumu"); return leagueTable(args.league);
     case "end_conversation": ui.endConversation?.(); return { ok: true, not: "Kısa bir veda cümlesi söyle (örn. 'Rica ederim efendim'), soru sorma." };
     case "read_page": onEvent?.("search", "sayfa okunuyor"); return readPage(args.url);
