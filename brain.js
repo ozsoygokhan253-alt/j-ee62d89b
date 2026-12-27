@@ -49,7 +49,7 @@ export function systemPrompt() {
   const fmt = new Intl.DateTimeFormat("tr-TR", { dateStyle: "full", timeStyle: "short", timeZone: "Europe/Istanbul" });
   const s = settings.get();
   const n = notes.all().map((x, i) => `${i}. ${x.text}`).join("\n") || "(henüz not yok)";
-  const r = reminders.all().map((x) => `- [${x.id}] ${new Date(x.at).toLocaleString("tr-TR")}: ${x.text}`).join("\n") || "(yok)";
+  const r = reminders.all().map((x) => `- [${x.id}] ${x.kind || "reminder"} ${new Date(x.at).toLocaleString("tr-TR")}${x.repeat ? " (tekrar: " + JSON.stringify(x.repeat) + ")" : ""}: ${x.text}`).join("\n") || "(yok)";
   return `Sen Jarvis'sin: sahibinin kişisel asistanısın. Bir tablet panelinde 7/24 açıksın; seninle SESLİ konuşuluyor ve cevabın yüksek sesle okunuyor.
 Jarvis ses seviyesi: ${s.volume ?? 100}/100.
 Şu an: ${fmt.format(now)} (Türkiye saati, ISO: ${now.toISOString()}). Sahibinin şehri: ${s.city}.
@@ -118,13 +118,15 @@ export const TOOLS = [{
     { name: "set_reminder", description: "Belirli bir zamanda sesli hatırlatma kurar.",
       parameters: { type: "OBJECT", properties: {
         time: { type: "STRING", description: "ISO 8601, örn. 2026-12-28T09:00:00+03:00" },
-        text: { type: "STRING", description: "Hatırlatılacak şey" } }, required: ["time", "text"] } },
+        text: { type: "STRING", description: "Hatırlatılacak şey" },
+        repeat: { type: "STRING", description: "Tekrar: daily, weekdays, weekend ya da gün numaraları (0=Pazar…6=Cumartesi, örn. \"1,3,5\"). Tek seferlikse boş bırak." } }, required: ["time", "text"] } },
     { name: "show_screen", description: "Ekranda bir sayfayı animasyonla açar.",
       parameters: { type: "OBJECT", properties: { screen: { type: "STRING", enum: ["home", "futbol", "haber", "hava", "piyasa", "hafiza", "muzik", "foto", "gece"] } }, required: ["screen"] } },
     { name: "set_alarm", description: "Belirli bir zamanda çalan, durdurulana kadar öten alarm kurar.",
       parameters: { type: "OBJECT", properties: {
         time: { type: "STRING", description: "ISO 8601, Türkiye saati, örn. 2026-12-28T07:00:00+03:00" },
-        label: { type: "STRING", description: "Alarm adı, örn. Uyanma" } }, required: ["time"] } },
+        label: { type: "STRING", description: "Alarm adı, örn. Uyanma" },
+        repeat: { type: "STRING", description: "Tekrar: daily (her gün), weekdays (hafta içi), weekend (hafta sonu) ya da gün numaraları virgülle (0=Pazar,1=Pazartesi…6=Cumartesi, örn. \"1,3,5\"). Tek seferlikse boş bırak." } }, required: ["time"] } },
     { name: "play_music", description: "Spotify'da arar ve çalar.",
       parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] } }, required: ["query"] } },
     { name: "music_control", description: "Spotify çalmayı yönetir.",
@@ -349,13 +351,13 @@ export async function runTool(name, args, key, model, onEvent) {
     case "set_reminder": {
       const t = new Date(args.time);
       if (isNaN(t)) return { error: "Geçersiz zaman" };
-      const id = reminders.add(t.toISOString(), args.text); onEvent?.("changed"); return { ok: true, id };
+      const id = reminders.add(t.toISOString(), args.text, "reminder", parseRepeat(args.repeat)); onEvent?.("changed"); return { ok: true, id, tekrar: args.repeat || "yok" };
     }
     case "show_screen": return ui.showScreen?.(args.screen) ? { ok: true, ekran: args.screen } : { error: "Bu ekran yok" };
     case "set_alarm": {
       const t = new Date(args.time);
       if (isNaN(t)) return { error: "Geçersiz zaman" };
-      const id = reminders.add(t.toISOString(), args.label || "Alarm", "alarm"); onEvent?.("changed");
+      const id = reminders.add(t.toISOString(), args.label || "Alarm", "alarm", parseRepeat(args.repeat)); onEvent?.("changed");
       window.__dlog?.("alarm_kuruldu", { arg: args.time, at: t.toISOString() });
       return { ok: true, id, kurulan: t.toLocaleString("tr-TR") };
     }
@@ -414,3 +416,11 @@ export async function ask(text, onEvent) {
 }
 
 export const currentModel = () => chooseModel(settings.get().geminiKey);
+
+function parseRepeat(r) {
+  if (!r) return null;
+  r = String(r).trim().toLowerCase();
+  if (["daily","weekdays","weekend"].includes(r)) return r;
+  const d = r.split(/[ ,]+/).map(Number).filter((n) => n >= 0 && n <= 6);
+  return d.length ? [...new Set(d)] : null;
+}

@@ -35,7 +35,13 @@ export const todo = {
 
 export const reminders = {
   all: () => read(K.reminders, []).sort((a, b) => a.at.localeCompare(b.at)),
-  add: (at, text, kind = "reminder") => { const r = reminders.all(); const id = Date.now().toString(36); r.push({ id, at, text, kind }); write(K.reminders, r); return id; },
+  add: (at, text, kind = "reminder", repeat = null) => { const r = reminders.all(); const id = Date.now().toString(36); r.push({ id, at, text, kind, ...(repeat ? { repeat } : {}) }); write(K.reminders, r); return id; },
+  // Tekrarlayan kaydı bir sonraki uygun güne kaydır; yoksa sil.
+  advance: (rec) => {
+    const next = nextRepeat(rec.at, rec.repeat);
+    if (!next) return reminders.remove(rec.id);
+    write(K.reminders, reminders.all().map((x) => (x.id === rec.id ? { ...x, at: next } : x)));
+  },
   remove: (id) => write(K.reminders, reminders.all().filter((r) => r.id !== id)),
   due: () => { const now = new Date().toISOString(); return reminders.all().filter((r) => r.at <= now); },
 };
@@ -63,3 +69,16 @@ export const archive = {
       .filter(([n]) => n > 0).sort((p, q2) => q2[0] - p[0] || q2[1].at.localeCompare(p[1].at)).slice(0, limit).map(([, x]) => x);
   },
 };
+
+// repeat: "daily" | "weekdays" | "weekend" | [0-6] (0=Pazar)
+export function nextRepeat(atIso, repeat) {
+  if (!repeat) return null;
+  const days = repeat === "daily" ? [0,1,2,3,4,5,6] : repeat === "weekdays" ? [1,2,3,4,5] : repeat === "weekend" ? [0,6] : Array.isArray(repeat) ? repeat.map(Number) : null;
+  if (!days || !days.length) return null;
+  const t = new Date(atIso), now = Date.now();
+  for (let i = 1; i <= 400; i++) {
+    const c = new Date(t.getTime() + i * 86400000);
+    if (c.getTime() > now && days.includes(c.getDay())) return c.toISOString();
+  }
+  return null;
+}
