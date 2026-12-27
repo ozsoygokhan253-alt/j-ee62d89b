@@ -83,12 +83,19 @@ export async function nowPlaying() {
   };
 }
 
-// Cihaz seçimi: çalan cihaz varsa o; yoksa iPad/telefon; o da yoksa bulunan ilk cihaz.
+// Cihaz seçimi. Jarvis iPad/telefonda çalışıyorsa müzik HER ZAMAN o cihaza gider (başka cihazda çalıyorsa oraya aktarılır);
+// iPad Spotify listesinde yoksa noDevice hatası verilir ve şarkı iPad'deki Spotify uygulamasında açılır. PC'de test ederken eski davranış.
+const onMobile = /iPad|iPhone|Android/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 async function ensureDevice() {
   const d = (await api("me/player/devices"))?.devices || [];
+  if (onMobile) {
+    const local = d.find((x) => /tablet|smartphone/i.test(x.type) || /ipad|iphone/i.test(x.name));
+    if (!local) throw Object.assign(new Error("Spotify cihazı yok"), { noDevice: true });
+    return { id: local.is_active ? null : local.id, name: local.name };
+  }
   const active = d.find((x) => x.is_active);
   if (active) return { id: null, name: active.name };
-  const pick = d.find((x) => /tablet|smartphone/i.test(x.type) || /ipad/i.test(x.name)) || d[0];
+  const pick = d[0];
   if (!pick) throw Object.assign(new Error("Spotify cihazı yok"), { noDevice: true });
   return { id: pick.id, name: pick.name };
 }
@@ -114,7 +121,11 @@ export async function playSearch(query, type = "track") {
 }
 
 export async function control(action) {
-  if (action === "resume") { const dev = await ensureDevice(); return api("me/player/play", { method: "PUT", query: dev.id ? { device_id: dev.id } : undefined }); }
+  if (action === "resume") {
+    let dev;
+    try { dev = await ensureDevice(); } catch (e) { if (e.noDevice) { location.href = "spotify:"; return null; } throw e; }
+    return api("me/player/play", { method: "PUT", query: dev.id ? { device_id: dev.id } : undefined });
+  }
   if (action === "pause") return api("me/player/pause", { method: "PUT" });
   if (action === "next") return api("me/player/next", { method: "POST" });
   if (action === "previous") return api("me/player/previous", { method: "POST" });
