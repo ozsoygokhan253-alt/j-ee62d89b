@@ -44,7 +44,7 @@ async function handle(text, { follow = true } = {}) {
   $("reply").textContent = answer;
   state("speaking", "Konuşuyorum");
   await speak(answer);
-  if (voiceError()) setSys(`Ses: ElevenLabs hatası, iPad sesi kullanıldı<br><small>${voiceError()}</small>`);
+  if (voiceError()) setSys(`Ses: Gemini sesi çalışmadı, iPad sesi kullanıldı<br><small>${voiceError()}</small>`);
   busy = false;
   if (ear) { state("listening", "Dinliyorum…"); ear.resume(follow); }
   else state("idle", "Hazır");
@@ -130,7 +130,7 @@ $("testVoice").addEventListener("click", async () => {
   form.requestSubmit();
   unlock();
   await speak("Merhaba efendim, ben Jarvis. Sesim böyle.");
-  if (voiceError()) alert(`ElevenLabs çalışmadı, iPad sesi kullanıldı:\n${voiceError()}`);
+  if (voiceError()) alert(`Gemini sesi çalışmadı, iPad sesi kullanıldı:\n${voiceError()}`);
 });
 $("forget").addEventListener("click", () => { history.clear(); alert("Sohbet geçmişi silindi (notlar duruyor)."); });
 
@@ -139,7 +139,7 @@ async function showModel() {
   if (!s.geminiKey) { setSys("Gemini anahtarı yok · ⚙ ayarlar"); return; }
   try {
     const m = await currentModel();
-    setSys(`Beyin: ${m}<br>Ses: ${s.elevenKey && s.elevenVoice ? "ElevenLabs" : "iPad sesi"}<br>Kulak: ${earSupported ? "Safari ses tanıma" : "yok"}`);
+    setSys(`Beyin: ${m}<br>Ses: ${s.voiceMode === "ipad" ? "iPad sesi" : "Gemini " + (s.geminiVoice || "Charon")}<br>Kulak: ${earSupported ? "Safari ses tanıma" : "yok"}`);
   } catch (e) { setSys(`Gemini hatası:<br><small>${e.message}</small>`); }
 }
 

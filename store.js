@@ -5,7 +5,7 @@ const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
 export const settings = {
-  get: () => ({ city: "İstanbul", morning: "08:30", nightDim: true, geminiModel: "", elevenVoice: "", ...read(K.settings, {}) }),
+  get: () => ({ city: "İstanbul", morning: "08:30", nightDim: true, geminiModel: "", voiceMode: "gemini", geminiVoice: "Charon", ...read(K.settings, {}) }),
   set: (s) => write(K.settings, s),
 };
 

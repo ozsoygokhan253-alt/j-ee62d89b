@@ -68,7 +68,7 @@ body.night #hud { filter: brightness(0.25); }
 .card h1 { letter-spacing: 8px; font-weight: 300; color: var(--accent); }
 .card label { display: block; text-align: left; margin: 12px 0; font-size: 15px; color: var(--dim); }
 .card label.row { display: flex; gap: 10px; align-items: center; }
-.card input:not([type=checkbox]) { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #020a12; color: var(--fg); font-size: 16px; -webkit-user-select: text; user-select: text; }
+.card select, .card input:not([type=checkbox]) { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #020a12; color: var(--fg); font-size: 16px; -webkit-user-select: text; user-select: text; }
 .card button, #startBtn { background: var(--accent); color: #00131d; border: 0; border-radius: 12px; padding: 12px 22px; font-size: 17px; font-weight: 600; margin: 6px; }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
 .hint { color: var(--dim); font-size: 13px; }

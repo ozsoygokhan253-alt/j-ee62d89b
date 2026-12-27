@@ -1,16 +1,26 @@
-// Jarvis'in sesi: ElevenLabs (anahtar ve ses ID varsa), yoksa iPad'in kendi Türkçe sesi.
+// Jarvis'in sesi: Gemini TTS (aynı ücretsiz anahtar), kotası biterse ya da hata verirse iPad'in kendi Türkçe sesi.
 import { settings } from "./store.js";
+
+const API = "https://generativelanguage.googleapis.com/v1beta";
+const TTS_MODELS = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"]; // ölçülen: ~2,6 sn
+export const VOICES = ["Charon", "Orus", "Fenrir", "Puck", "Kore", "Aoede", "Zephyr", "Iapetus", "Algenib", "Schedar"];
 
 const audio = new Audio();
 audio.preload = "auto";
 let unlocked = false;
+let ttsModel = TTS_MODELS[0];
+let ttsBlockedUntil = 0; // kota dolunca bir süre iPad sesine geç
 
 /** iOS sesi ancak bir dokunuştan sonra çalar: başlat butonunda bir kere çağrılır. */
 export function unlock() {
   if (unlocked) return;
-  audio.src = "data:audio/mp3;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4LjI5LjEwMAAAAAAAAAAAAAAA//tQxAADB8AhSmxhIIEVCSiJrDCQBTcu3UrAIwUdkRgQbFAZC1CQEwTJ9mjRvBA4UOLD8nKVOWfh+UlK3z/177OXrfOdKl7pyn3Xf//WreyTRUoAWgBgkOAGbZHBgG1OF6zM82DWbZaUmMBptgQhGjsyYqc9ae9XFz280948NMBWInljyzsNRFLPWdnZGWrddDsjK1unuSrVN9jJsK8KuQtQCtMBjCEtImISdNKJOopIpBFpNSMbIHCSRpRR5iakjTiyzLhchUUBwCgyKiweBv/7UsQbg8isVNoMPMjAAAA0gAAABEVFGmgqK////9bP/6XCykxBTUUzLjEwMKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const b = ctx.createBuffer(1, 1, 22050), src = ctx.createBufferSource();
+    src.buffer = b; src.connect(ctx.destination); src.start(0);
+  } catch {}
   audio.play().catch(() => {});
-  speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+  speechSynthesis.speak(new SpeechSynthesisUtterance(" "));
   unlocked = true;
 }
 
@@ -18,15 +28,40 @@ function splitSentences(text) {
   return text.replace(/\s+/g, " ").match(/[^.!?…]+[.!?…]*/g)?.map((s) => s.trim()).filter(Boolean) || [];
 }
 
-async function eleven(text, s) {
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(s.elevenVoice)}?output_format=mp3_44100_128`, {
-    method: "POST",
-    headers: { "xi-api-key": s.elevenKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify({ text, model_id: "eleven_flash_v2_5", language_code: "tr",
-      voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
-  });
-  if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  return URL.createObjectURL(await r.blob());
+// Ham PCM (L16) gelirse başına WAV başlığı ekle.
+function pcmToWav(bytes, rate = 24000) {
+  const h = new DataView(new ArrayBuffer(44));
+  const w = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); h.setUint32(4, 36 + bytes.length, true); w(8, "WAVE"); w(12, "fmt ");
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  w(36, "data"); h.setUint32(40, bytes.length, true);
+  return new Blob([h.buffer, bytes], { type: "audio/wav" });
+}
+
+async function geminiTTS(text, s) {
+  for (let i = TTS_MODELS.indexOf(ttsModel); i < TTS_MODELS.length; i++) {
+    const r = await fetch(`${API}/models/${TTS_MODELS[i]}:generateContent`, {
+      method: "POST",
+      headers: { "x-goog-api-key": s.geminiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `Sakin, kendinden emin ve hafif resmi bir İngiliz uşağı tonunda, Türkçe oku: ${text}` }] }],
+        generationConfig: { responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || "Charon" } } } },
+      }),
+    });
+    if (r.status === 429) { ttsBlockedUntil = Date.now() + 10 * 60000; throw new Error("Gemini ses kotası doldu, 10 dakika iPad sesi kullanılacak"); }
+    if (r.status === 404) { ttsModel = TTS_MODELS[i + 1] || ttsModel; continue; }
+    if (!r.ok) throw new Error(`Gemini TTS ${r.status}: ${(await r.text()).slice(0, 160)}`);
+    const part = (await r.json()).candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
+    if (!part) throw new Error("Gemini TTS ses döndürmedi");
+    ttsModel = TTS_MODELS[i];
+    const bytes = Uint8Array.from(atob(part.data), (c) => c.charCodeAt(0));
+    const blob = /wav/i.test(part.mimeType) ? new Blob([bytes], { type: "audio/wav" })
+      : pcmToWav(bytes, Number(/rate=(\d+)/.exec(part.mimeType)?.[1] || 24000));
+    return URL.createObjectURL(blob);
+  }
+  throw new Error("Gemini TTS modeli bulunamadı");
 }
 
 function playUrl(url) {
@@ -41,8 +76,9 @@ function systemVoice(text) {
   return new Promise((resolve) => {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "tr-TR";
-    const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith("tr"));
-    if (v) u.voice = v;
+    const voices = speechSynthesis.getVoices().filter((x) => x.lang?.startsWith("tr"));
+    // iPad'de Ayarlar > Erişilebilirlik > Seslendirilen İçerik'ten indirilen "Gelişmiş" ses varsa onu seç
+    u.voice = voices.find((v) => /enhanced|premium|gelişmiş/i.test(v.name)) || voices[0] || null;
     u.onend = u.onerror = () => resolve();
     speechSynthesis.speak(u);
   });
@@ -51,30 +87,30 @@ function systemVoice(text) {
 let lastError = null;
 export const voiceError = () => lastError;
 
-/** Metni seslendirir; bitince döner. İlk cümle hazırlanırken diğerleri arkadan istenir. */
+/** Metni seslendirir; bitince döner. İlk parça çalarken sonraki parça hazırlanır. */
 export async function speak(text) {
   const s = settings.get();
   if (!text) return;
-  if (!(s.elevenKey && s.elevenVoice)) return systemVoice(text);
-  const parts = splitSentences(text);
-  // Kısa cümleleri birleştir (her istek ayrı gecikme demek)
+  if (s.voiceMode === "ipad" || !s.geminiKey || Date.now() < ttsBlockedUntil) return systemVoice(text);
+  // Kısa cümleleri birleştir: her istek ayrı gecikme demek
   const chunks = [];
-  for (const p of parts) {
-    if (chunks.length && (chunks.at(-1).length < 60)) chunks[chunks.length - 1] += " " + p;
+  for (const p of splitSentences(text)) {
+    if (chunks.length && chunks.at(-1).length < 80) chunks[chunks.length - 1] += " " + p;
     else chunks.push(p);
   }
+  let i = 0;
   try {
-    let next = eleven(chunks[0], s);
-    for (let i = 0; i < chunks.length; i++) {
+    let next = geminiTTS(chunks[0], s);
+    for (; i < chunks.length; i++) {
       const url = await next;
-      if (i + 1 < chunks.length) next = eleven(chunks[i + 1], s);
+      if (i + 1 < chunks.length) next = geminiTTS(chunks[i + 1], s);
       await playUrl(url);
     }
     lastError = null;
   } catch (e) {
     console.warn(e);
     lastError = e.message;
-    await systemVoice(text); // ElevenLabs çalışmazsa sessiz kalma
+    await systemVoice(chunks.slice(i).join(" ")); // kalan kısmı iPad sesiyle oku
   }
 }
 

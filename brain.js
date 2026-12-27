@@ -4,7 +4,8 @@
 import { notes, reminders, history, settings } from "./store.js";
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
-const PREFERRED = [/flash-lite/i, /flash/i, /hydrogen/i]; // hızlı ve ücretsiz kotalı olanlar
+// Ücretsiz kotada ölçülen: 3.1-flash-lite ~1,5 sn, flash-lite-latest ~1,7 sn. Büyük modeller 15-100 sn sürüyor.
+const FAST_MODELS = ["gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
 let cachedModels = null;
 
 async function call(path, body, key) {
@@ -35,9 +36,7 @@ async function chooseModel(key) {
   const s = settings.get();
   if (s.geminiModel) return s.geminiModel;
   const models = await listModels(key);
-  // Önce "flash" (lite değil) ve en yeni sürüm
-  const flash = models.filter((m) => /flash/i.test(m) && !/lite/i.test(m) && !/preview|exp/i.test(m));
-  const pick = flash.sort().reverse()[0] || models.find((m) => PREFERRED.some((p) => p.test(m))) || models[0];
+  const pick = FAST_MODELS.find((m) => models.includes(m)) || models.find((m) => /flash-lite/i.test(m)) || models[0];
   if (!pick) throw new Error("Kullanılabilir Gemini modeli bulunamadı");
   return pick;
 }
@@ -58,7 +57,7 @@ Konuşma tarzı:
 - Ses tanıma kelimeleri yanlış yazabilir; en mantıklı anlamı tahmin et.
 
 Araçlar:
-- Güncel bilgi (hava, maç, haber, fiyat, olaylar) gerekiyorsa tahmin etme, web_search kullan.
+- Güncel bilgi gerekiyorsa tahmin etme: hava için get_weather, maç ve skor için football, haber ve diğer güncel şeyler için web_search kullan.
 - "Hatırla" denince ya da kalıcı bir tercih söylenince save_note kullan.
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
 - Mesaj gönderme, satın alma gibi şeyleri yapamazsın; dürüstçe söyle.
@@ -72,8 +71,14 @@ ${r}`;
 
 const TOOLS = [{
   functionDeclarations: [
-    { name: "web_search", description: "Güncel bilgi için Google'da arama yapar ve özet döndürür.",
-      parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Arama sorgusu" } }, required: ["query"] } },
+    { name: "web_search", description: "Güncel haber ve genel bilgi arar (Google Haberler başlıkları + Vikipedi özeti). Hava için get_weather, maçlar için football kullan.",
+      parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Kısa arama sorgusu" } }, required: ["query"] } },
+    { name: "get_weather", description: "Bir şehrin şu anki hava durumunu ve önümüzdeki günlerin tahminini verir.",
+      parameters: { type: "OBJECT", properties: { city: { type: "STRING", description: "Şehir; boşsa sahibinin şehri" }, days: { type: "INTEGER", description: "Kaç günlük tahmin (1-7)" } } } },
+    { name: "football", description: "Bir futbol takımının son ve sıradaki maçlarını (skor, tarih, rakip) verir.",
+      parameters: { type: "OBJECT", properties: { team: { type: "STRING", description: "Takım adı, örn. Galatasaray, Real Madrid" } }, required: ["team"] } },
+    { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
+      parameters: { type: "OBJECT", properties: { url: { type: "STRING" } }, required: ["url"] } },
     { name: "save_note", description: "Sahibi hakkında kalıcı bir notu hafızaya yazar.",
       parameters: { type: "OBJECT", properties: { text: { type: "STRING" } }, required: ["text"] } },
     { name: "delete_note", description: "Numarası verilen notu siler.",
@@ -87,26 +92,76 @@ const TOOLS = [{
   ],
 }];
 
+async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status}`); return r.json(); }
+
 async function webSearch(query, key, model) {
-  // Arama için ayrı istek: Google Search grounding. Model aramayı desteklemezse diğerlerini dener.
-  const models = [model, ...(await listModels(key)).filter((m) => /flash/i.test(m) && m !== model)];
-  let lastErr;
-  for (const m of models.slice(0, 4)) {
-    try {
-      const j = await call(`models/${m}:generateContent`, {
-        contents: [{ role: "user", parts: [{ text: `Türkçe, kısa ve somut özetle (tarih ve sayılarla): ${query}` }] }],
-        tools: [{ google_search: {} }],
-      }, key);
-      const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-      if (text) return { result: text };
-    } catch (e) { lastErr = e; }
-  }
-  return { error: `Arama yapılamadı: ${lastErr?.message || "sonuç yok"}` };
+  // 1) Google araması (ücretli projelerde çalışır; ücretsiz kotada 429 verir, o zaman sessizce geç)
+  try {
+    const j = await call(`models/${model}:generateContent`, {
+      contents: [{ role: "user", parts: [{ text: `Türkçe, kısa ve somut özetle (tarih ve sayılarla): ${query}` }] }],
+      tools: [{ google_search: {} }],
+    }, key);
+    const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("");
+    if (text) return { source: "google", result: text };
+  } catch { /* ücretsiz kotada arama yok */ }
+  // 2) Bing Haberler (sorguya göre) + TRT manşetleri + Vikipedi. Tarayıcı CORS'u için r.jina.ai okuyucusu kullanılır.
+  const out = {};
+  const jina = (u) => fetch(`https://r.jina.ai/${u}`, { headers: { Accept: "text/plain" } })
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
+    .then((t) => t.replace(/^[\s\S]*?Markdown Content:\s*/, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\n{2,}/g, "\n"));
+  const gundem = /gündem|manşet|bugün.*haber|son dakika/i.test(query);
+  const [news, headlines, wiki] = await Promise.allSettled([
+    jina(`https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss&setlang=tr&cc=TR`),
+    gundem ? jina("https://www.trthaber.com/manset_articles.rss") : Promise.resolve(null),
+    getJSON(`https://tr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*&srlimit=2`)
+      .then(async (j) => {
+        const t = j.query?.search?.[0]?.title; if (!t) return null;
+        const sum = await getJSON(`https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t)}`);
+        return `${t}: ${sum.extract}`;
+      }),
+  ]);
+  if (news.status === "fulfilled") out.news = news.value.slice(0, 3000);
+  if (headlines.status === "fulfilled" && headlines.value) out.trt_headlines = headlines.value.slice(0, 2500);
+  if (wiki.status === "fulfilled" && wiki.value) out.wikipedia = wiki.value.slice(0, 1200);
+  return Object.keys(out).length ? out : { error: "Arama sonucu alınamadı" };
+}
+
+const WMO = { 0: "açık", 1: "az bulutlu", 2: "parçalı bulutlu", 3: "kapalı", 45: "sisli", 48: "sisli", 51: "çisenti", 53: "çisenti", 55: "çisenti",
+  61: "hafif yağmurlu", 63: "yağmurlu", 65: "kuvvetli yağmurlu", 71: "hafif karlı", 73: "karlı", 75: "yoğun karlı", 80: "sağanak", 81: "sağanak", 82: "şiddetli sağanak", 95: "fırtınalı" };
+async function getWeather(city, days = 3) {
+  city = city || settings.get().city || "İstanbul";
+  const g = (await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=tr`)).results?.[0];
+  if (!g) return { error: "Şehir bulunamadı" };
+  const w = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=${Math.min(Math.max(days, 1), 7)}`);
+  return {
+    city: g.name,
+    now: { temp: w.current.temperature_2m, feels: w.current.apparent_temperature, sky: WMO[w.current.weather_code] ?? w.current.weather_code, wind_kmh: w.current.wind_speed_10m },
+    days: w.daily.time.map((d, i) => ({ date: d, sky: WMO[w.daily.weather_code[i]] ?? "", min: w.daily.temperature_2m_min[i], max: w.daily.temperature_2m_max[i], rain_pct: w.daily.precipitation_probability_max[i] })),
+  };
+}
+
+async function football(team) {
+  const SDB = "https://www.thesportsdb.com/api/v1/json/123";
+  const t = (await getJSON(`${SDB}/searchteams.php?t=${encodeURIComponent(team)}`)).teams?.find((x) => x.strSport === "Soccer");
+  if (!t) return { error: "Takım bulunamadı" };
+  const fmt = (e) => ({ match: e.strEvent, league: e.strLeague, date: e.strTimestamp || `${e.dateEvent} ${e.strTime || ""}`,
+    score: e.intHomeScore != null ? `${e.intHomeScore}-${e.intAwayScore}` : null });
+  const [last, next] = await Promise.all([getJSON(`${SDB}/eventslast.php?id=${t.idTeam}`), getJSON(`${SDB}/eventsnext.php?id=${t.idTeam}`)]);
+  return { team: t.strTeam, last: (last.results || []).slice(0, 3).map(fmt), next: (next.events || []).slice(0, 3).map(fmt),
+    note: "Saatler UTC olabilir; Türkiye saati için 3 saat ekle." };
+}
+
+async function readPage(url) {
+  const r = await fetch(`https://r.jina.ai/${url}`, { headers: { Accept: "text/plain" } });
+  return r.ok ? { text: (await r.text()).slice(0, 6000) } : { error: `Sayfa okunamadı (${r.status})` };
 }
 
 async function runTool(name, args, key, model, onEvent) {
   switch (name) {
     case "web_search": onEvent?.("search", args.query); return webSearch(args.query, key, model);
+    case "get_weather": onEvent?.("search", "hava durumu"); return getWeather(args.city, args.days);
+    case "football": onEvent?.("search", args.team); return football(args.team);
+    case "read_page": onEvent?.("search", "sayfa okunuyor"); return readPage(args.url);
     case "save_note": notes.add(args.text); onEvent?.("changed"); return { ok: true };
     case "delete_note": notes.remove(args.index); onEvent?.("changed"); return { ok: true };
     case "set_reminder": {
@@ -132,7 +187,7 @@ export async function ask(text, onEvent) {
       j = await call(`models/${model}:generateContent`, {
         systemInstruction: { parts: [{ text: systemPrompt() }] },
         contents, tools: TOOLS,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 800 },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 800, ...(/gemini-3/.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}) },
       }, key);
     } catch (e) {
       if (e.status === 429) return "Efendim, Gemini'nin ücretsiz kotası şimdilik doldu. Biraz sonra tekrar deneyelim.";
@@ -148,7 +203,9 @@ export async function ask(text, onEvent) {
     }
     const responses = [];
     for (const c of calls) {
-      const out = await runTool(c.functionCall.name, c.functionCall.args || {}, key, model, onEvent);
+      let out;
+      try { out = await runTool(c.functionCall.name, c.functionCall.args || {}, key, model, onEvent); }
+      catch (e) { out = { error: e.message }; }
       responses.push({ functionResponse: { name: c.functionCall.name, response: out } });
     }
     contents.push({ role: "user", parts: responses });

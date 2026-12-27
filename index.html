@@ -52,8 +52,18 @@
       <h2>Ayarlar</h2>
       <label>Gemini API anahtarı <input name="geminiKey" type="password" autocomplete="off" required></label>
       <label>Gemini modeli <input name="geminiModel" placeholder="otomatik"></label>
-      <label>ElevenLabs API anahtarı <input name="elevenKey" type="password" autocomplete="off"></label>
-      <label>ElevenLabs ses ID <input name="elevenVoice" placeholder="ElevenLabs → Voices → ID"></label>
+      <label>Ses
+        <select name="voiceMode">
+          <option value="gemini">Gemini sesi (ücretsiz, doğal)</option>
+          <option value="ipad">iPad'in kendi sesi (internetsiz)</option>
+        </select>
+      </label>
+      <label>Gemini ses karakteri
+        <select name="geminiVoice">
+          <option>Charon</option><option>Orus</option><option>Fenrir</option><option>Iapetus</option><option>Algenib</option>
+          <option>Schedar</option><option>Puck</option><option>Kore</option><option>Aoede</option><option>Zephyr</option>
+        </select>
+      </label>
       <label>Şehir <input name="city" placeholder="İstanbul"></label>
       <label>Sabah özeti saati <input name="morning" type="time"></label>
       <label class="row"><input name="nightDim" type="checkbox"> Gece ekranı karart (23:00–07:00)</label>
