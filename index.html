@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="deck"><div id="track">
+  <section class="screen" id="s-home">
   <main id="hud">
     <section id="top">
       <div id="clock">--:--</div>
@@ -36,6 +38,26 @@
       <div class="panel" id="sys"><h3>Sistem</h3><div class="body">—</div></div>
     </section>
   </main>
+  </section>
+
+  <section class="screen" id="s-futbol"><header class="sh"><h1>Futbol</h1></header><div class="content two"><p class="muted">Yükleniyor…</p></div></section>
+  <section class="screen" id="s-haber"><header class="sh"><h1>Haberler</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
+  <section class="screen" id="s-hava"><header class="sh"><h1>Hava</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
+  <section class="screen" id="s-piyasa"><header class="sh"><h1>Piyasa</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
+  <section class="screen" id="s-hafiza"><header class="sh"><h1>Hafıza ve ajanda</h1></header><div class="content two"></div></section>
+  <section class="screen" id="s-radyo"><header class="sh"><h1>Radyo</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
+  <section class="screen" id="s-foto"><div class="ph"></div><div class="ph"></div><div id="fotoClock"></div></section>
+  <section class="screen" id="s-gece"><div id="nightClock">--:--</div><div id="nightAlarm"></div></section>
+  </div></div>
+
+  <nav id="dots"></nav>
+  <button id="mini" data-state="off" aria-label="Jarvis"><i></i></button>
+  <div id="caption"><div class="h"></div><div class="r"></div></div>
+  <audio id="radioEl" playsinline preload="none"></audio>
+
+  <div id="alarm" class="overlay hidden">
+    <div class="alarmbox"><div id="alarmTime">--:--</div><div id="alarmLabel">Alarm</div><button id="alarmStop">Durdur</button></div>
+  </div>
 
   <button id="gear" aria-label="Ayarlar">⚙</button>
 
@@ -73,6 +95,7 @@
           <option>Schedar</option><option>Puck</option><option>Kore</option><option>Aoede</option><option>Zephyr</option>
         </select>
       </label>
+      <label>Takım (futbol ekranı) <input name="team" placeholder="Galatasaray"></label>
       <label>Şehir <input name="city" placeholder="İstanbul"></label>
       <label>Sabah özeti saati <input name="morning" type="time"></label>
       <label class="row"><input name="nightDim" type="checkbox"> Gece ekranı karart (23:00–07:00)</label>

@@ -1,10 +1,11 @@
 import { settings, reminders, history } from "./store.js";
-import { ask, currentModel } from "./brain.js";
+import { ask, currentModel, ui } from "./brain.js";
 import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
 import { Ear, supported as earSupported } from "./listen.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
 import { LiveSession, initAudio } from "./live.js";
 import { pull as pullMemory } from "./sync.js";
+import { initScreens, go, radio, ringAlarm, stopAlarm, alarmRinging, isNight, currentScreen } from "./screens.js";
 
 const $ = (id) => document.getElementById(id);
 const orb = $("orb");
@@ -12,11 +13,34 @@ let busy = false;
 let ear = null;
 let live = null;
 
+// Ana ekran dışındayken altyazı kutusu
+let capTimer;
+function caption(heard, reply) {
+  const c = $("caption");
+  if (heard !== undefined) c.querySelector(".h").textContent = heard;
+  if (reply !== undefined) c.querySelector(".r").textContent = reply;
+  c.classList.add("show");
+  clearTimeout(capTimer);
+}
 function state(s, label) {
   orb.dataset.state = s;
+  $("mini").dataset.state = s;
   if (label !== undefined) $("status").textContent = label;
   if (s !== "idle") wakeScreen();
+  if (s === "listening" && ["gece", "foto"].includes(currentScreen())) go("home");
+  if (currentScreen() !== "home" && s !== "idle" && s !== "off") caption(undefined, undefined);
+  if (s === "idle") { clearTimeout(capTimer); capTimer = setTimeout(() => $("caption").classList.remove("show"), 5000); }
 }
+
+// Jarvis'in araçlarının arayüze dokunduğu yerler
+ui.showScreen = (id) => go(id);
+ui.playRadio = async (name) => {
+  const st = await radio.find(name).catch(() => null);
+  if (!st) return null;
+  go("radyo");
+  return (await radio.play(st)) ? st.name : null;
+};
+ui.stopRadio = () => radio.stop();
 
 // Gece karartmasını konuşma sırasında geçici olarak kaldır.
 let awakeTimer;
@@ -32,6 +56,8 @@ async function handle(text, { follow = true } = {}) {
   busy = true;
   $("heard").textContent = `“${text}”`;
   $("reply").textContent = "";
+  caption(`“${text}”`, "");
+  radio.duck(true);
   state("thinking", "Düşünüyorum");
   let answer;
   try {
@@ -45,8 +71,10 @@ async function handle(text, { follow = true } = {}) {
     state("error");
   }
   $("reply").textContent = answer;
+  caption(undefined, answer);
   state("speaking", "Konuşuyorum");
   await speak(answer);
+  radio.duck(false);
   if (voiceError()) setSys(`Ses: Gemini sesi çalışmadı, iPad sesi kullanıldı<br><small>${voiceError()}</small>`);
   busy = false;
   if (ear) { state("listening", "Dinliyorum…"); ear.resume(follow); }
@@ -60,15 +88,17 @@ async function startLive(text) {
   busy = true;
   ear?.pause();
   stopSpeaking();
+  radio.duck(true);
   $("heard").textContent = text ? `“${text}”` : "";
   $("reply").textContent = "";
+  caption(text ? `“${text}”` : "", "");
   live = new LiveSession({
     onState: (st, label) => state(st, label),
-    onHeard: (t) => { $("heard").textContent = `“${t}”`; },
-    onSaid: (t) => { $("reply").textContent = t; },
+    onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); },
+    onSaid: (t) => { $("reply").textContent = t; caption(undefined, t); },
     onChanged: () => renderReminders(),
     onEnd: (err) => {
-      live = null; busy = false;
+      live = null; busy = false; radio.duck(false);
       if (err) { console.warn(err); setSys(`Live hatası:<br><small>${err.message}</small>`); }
       state("idle", "“Jarvis” de");
       ear?.resume(false);
@@ -80,7 +110,7 @@ async function startLive(text) {
     console.warn(e);
     setSys(`Hızlı mod açılamadı, normal moda geçildi<br><small>${e.message}</small>`);
     try { live?.end(null); } catch {}
-    live = null; busy = false;
+    live = null; busy = false; radio.duck(false);
     if (text) handle(text); else { state("idle", "“Jarvis” de"); ear?.resume(false); }
   }
 }
@@ -89,6 +119,7 @@ function startEar() {
   if (!earSupported) { state("idle", "Bu tarayıcı ses tanımayı desteklemiyor · küreye dokun"); return; }
   ear = new Ear({
     onWake: (awake) => {
+      if (awake && alarmRinging()) { stopAlarm(); state("idle", "“Jarvis” de"); ear.resume(false); return; }   // "Jarvis" demek alarmı susturur
       if (awake) {
         if (settings.get().liveMode !== false) { ear.pause(); startLive(null); return; }
         stopSpeaking(); state("listening", "Dinliyorum…"); $("heard").textContent = "";
@@ -103,6 +134,7 @@ function startEar() {
 }
 
 // Küreye dokununca: uyandırma kelimesi olmadan dinle.
+$("mini").addEventListener("click", () => orb.click());
 orb.addEventListener("click", () => {
   if (live) { live.end(null); return; }          // konuşurken dokunmak: kapat
   if (busy) return;
@@ -111,11 +143,13 @@ orb.addEventListener("click", () => {
   stopSpeaking(); ear.pause(); state("listening", "Dinliyorum…"); ear.resume(true);
 });
 
-// --- Hatırlatmalar ve sabah özeti ---
+// --- Hatırlatmalar, alarmlar ve sabah özeti ---
+let nightAuto = false;
 async function checkSchedule() {
   for (const r of reminders.due()) {
     reminders.remove(r.id);
     renderReminders();
+    if (r.kind === "alarm") { if (live) live.end(null); go("home", { auto: true }); ringAlarm(r.text, initAudio()); continue; }
     if (busy) continue;
     busy = true; ear?.pause();
     $("reply").textContent = `Hatırlatma: ${r.text}`;
@@ -123,6 +157,9 @@ async function checkSchedule() {
     await speak(`Efendim, hatırlatma: ${r.text}`);
     busy = false; ear?.resume(false); state("idle", "“Jarvis” de");
   }
+  // Gece olunca boştayken gece saatine geç, sabah geri dön
+  if (isNight() && currentScreen() === "home" && !busy && !document.body.dataset.awake) { go("gece", { auto: true }); nightAuto = true; }
+  if (!isNight() && nightAuto && currentScreen() === "gece") { go("home", { auto: true }); nightAuto = false; }
   const s = settings.get();
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
@@ -193,12 +230,16 @@ if (location.hash.startsWith("#k=")) {
 $("startBtn").addEventListener("click", async () => {
   unlock();
   try { initAudio(); } catch (e) { console.warn(e); }
+  // iOS: radyo çalarının ilk dokunuşla açılması gerekir
+  try { const a = $("radioEl"); a.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; await a.play().catch(() => {}); a.pause(); a.removeAttribute("src"); } catch {}
   $("start").classList.add("hidden");
   await keepAwake();
   if (!settings.get().geminiKey) { openSettings(); }
   startEar();
 });
 
+initScreens();
+window.addEventListener("jarvis-reminders", renderReminders);
 tickClock(); setInterval(tickClock, 10000);
 refreshWeather(); setInterval(refreshWeather, 15 * 60000);
 renderReminders();

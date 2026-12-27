@@ -20,7 +20,7 @@ export const notes = {
 
 export const reminders = {
   all: () => read(K.reminders, []).sort((a, b) => a.at.localeCompare(b.at)),
-  add: (at, text) => { const r = reminders.all(); const id = Date.now().toString(36); r.push({ id, at, text }); write(K.reminders, r); return id; },
+  add: (at, text, kind = "reminder") => { const r = reminders.all(); const id = Date.now().toString(36); r.push({ id, at, text, kind }); write(K.reminders, r); return id; },
   remove: (id) => write(K.reminders, reminders.all().filter((r) => r.id !== id)),
   due: () => { const now = new Date().toISOString(); return reminders.all().filter((r) => r.at <= now); },
 };

@@ -41,6 +41,9 @@ export async function chooseModel(key) {
   return pick;
 }
 
+// Arayüz kancaları (app.js doldurur): ekran değiştirme, radyo vb.
+export const ui = {};
+
 export function systemPrompt() {
   const now = new Date();
   const fmt = new Intl.DateTimeFormat("tr-TR", { dateStyle: "full", timeStyle: "short", timeZone: "Europe/Istanbul" });
@@ -61,6 +64,9 @@ Araçlar:
 - Hafızan kalıcı. "Hatırla" denince, ya da sahibin hakkında kalıcı bir bilgi öğrenince (adı, işi, projeleri, tuttuğu takım, sevdiği/sevmediği şeyler, önemli tarihler) sormadan save_note ile kaydet. Aynı bilgiyi iki kez kaydetme.
 - "Geçen gün ne konuşmuştuk", "daha önce söylemiştim" gibi eski konuşmalar sorulursa ya da cevabı hatırlamıyorsan search_memory ile arşivde ara.
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
+- Ekranında sayfalar var: home (ana), futbol, haber, hava, piyasa (döviz/altın/kripto), hafiza (notlar ve alarmlar), radyo, foto (fotoğraf çerçevesi), gece (gece saati). "Göster", "aç", "ekranı" denince ya da konuyla ilgili bir şey sorulunca (ör. hava detayı, puan durumu, dolar) show_screen ile ilgili sayfayı aç ve kısaca anlat. "Ana ekrana dön" denince show_screen home.
+- "Beni uyandır", "alarm kur" denince set_alarm kullan (çalar, durdurulana kadar öter). "Hatırlat" denince set_reminder (bir kez söyler).
+- "Radyo aç", "Kral FM aç", "müzik aç" denince play_radio; "kapat/durdur" denince stop_radio. Belirli istasyon söylenmezse popüler bir Türk istasyonu seç (ör. Power FM, Kral FM, Radyo Fenomen).
 - Mesaj gönderme, satın alma gibi şeyleri yapamazsın; dürüstçe söyle.
 
 Kalıcı notların:
@@ -90,6 +96,15 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: {
         time: { type: "STRING", description: "ISO 8601, örn. 2026-12-28T09:00:00+03:00" },
         text: { type: "STRING", description: "Hatırlatılacak şey" } }, required: ["time", "text"] } },
+    { name: "show_screen", description: "Ekranda bir sayfayı animasyonla açar.",
+      parameters: { type: "OBJECT", properties: { screen: { type: "STRING", enum: ["home", "futbol", "haber", "hava", "piyasa", "hafiza", "radyo", "foto", "gece"] } }, required: ["screen"] } },
+    { name: "set_alarm", description: "Belirli bir zamanda çalan, durdurulana kadar öten alarm kurar.",
+      parameters: { type: "OBJECT", properties: {
+        time: { type: "STRING", description: "ISO 8601, Türkiye saati, örn. 2026-12-28T07:00:00+03:00" },
+        label: { type: "STRING", description: "Alarm adı, örn. Uyanma" } }, required: ["time"] } },
+    { name: "play_radio", description: "İnternet radyosu çalar.",
+      parameters: { type: "OBJECT", properties: { station: { type: "STRING", description: "İstasyon adı, örn. Kral FM, Power FM, Radyo Spor, TRT FM" } }, required: ["station"] } },
+    { name: "stop_radio", description: "Çalan radyoyu durdurur.", parameters: { type: "OBJECT", properties: {} } },
     { name: "delete_reminder", description: "ID'si verilen hatırlatmayı siler.",
       parameters: { type: "OBJECT", properties: { id: { type: "STRING" } }, required: ["id"] } },
   ],
@@ -173,6 +188,19 @@ export async function runTool(name, args, key, model, onEvent) {
       if (isNaN(t)) return { error: "Geçersiz zaman" };
       const id = reminders.add(t.toISOString(), args.text); onEvent?.("changed"); return { ok: true, id };
     }
+    case "show_screen": return ui.showScreen?.(args.screen) ? { ok: true, ekran: args.screen } : { error: "Bu ekran yok" };
+    case "set_alarm": {
+      const t = new Date(args.time);
+      if (isNaN(t)) return { error: "Geçersiz zaman" };
+      const id = reminders.add(t.toISOString(), args.label || "Alarm", "alarm"); onEvent?.("changed");
+      return { ok: true, id, kurulan: t.toLocaleString("tr-TR") };
+    }
+    case "play_radio": {
+      if (!ui.playRadio) return { error: "Radyo hazır değil" };
+      const r = await ui.playRadio(args.station);
+      return r ? { ok: true, caliyor: r } : { error: "İstasyon bulunamadı ya da çalınamadı" };
+    }
+    case "stop_radio": ui.stopRadio?.(); return { ok: true };
     case "delete_reminder": reminders.remove(args.id); onEvent?.("changed"); return { ok: true };
     default: return { error: "bilinmeyen araç" };
   }
