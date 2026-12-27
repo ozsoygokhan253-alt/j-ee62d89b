@@ -15,8 +15,20 @@ async function youtube() {
   return out;
 }
 async function tiktok() {
-  const t = await J(`https://www.tiktok.com/@${TT_USER}`);
-  return { takipci: num((t.match(/\*\*([\d.,]+[KMB]?)\*\*Followers/i) || [])[1]), begeni: num((t.match(/\*\*([\d.,]+[KMB]?)\*\*Likes/i) || [])[1]) };
+  // Gömme sayfası video başına izlenmeyi de veriyor
+  try {
+    const h = await J(`https://www.tiktok.com/embed/@${TT_USER}`, true);
+    const m = h.match(/id="__FRONTITY_CONNECT_STATE__"[^>]*>([\s\S]*?)<\/script>/);
+    const d = JSON.parse(m[1]).source.data;
+    const x = Object.values(d).find((o) => o && o.videoList);
+    const u = x.userInfo || {};
+    const vids = x.videoList.map((v) => ({ id: v.id, baslik: (v.desc || "").split(/[.!?]/)[0].slice(0, 90),
+      tarih: new Date(Number(BigInt(v.id) >> 32n) * 1000).toISOString(), izlenme: +v.playCount || 0 }));
+    return { takipci: u.followerCount ?? null, begeni: u.heartCount ?? null, son_videolar: vids };
+  } catch (e) {
+    const t = await J(`https://www.tiktok.com/@${TT_USER}`);
+    return { takipci: num((t.match(/\*\*([\d.,]+[KMB]?)\*\*Followers/i) || [])[1]), begeni: num((t.match(/\*\*([\d.,]+[KMB]?)\*\*Likes/i) || [])[1]) };
+  }
 }
 
 export async function videoStats() {
@@ -31,6 +43,13 @@ export async function videoStats() {
   } else r.youtube = { hata: "YouTube okunamadı" };
   if (t.status === "fulfilled" && t.value.takipci != null) {
     r.tiktok = { ...t.value };
+    const tv = t.value.son_videolar;
+    if (tv?.length) {
+      r.tiktok.son_video = tv[0];
+      r.tiktok.en_iyi = [...tv].sort((a, b) => b.izlenme - a.izlenme)[0];
+      r.tiktok.son24saatte_yuklenenlerin_izlenmesi = tv.filter((a) => Date.now() - new Date(a.tarih) < 864e5).reduce((s, a) => s + a.izlenme, 0);
+      if (prev?.tiktok?.son_videolar) r.tiktok.onceki_kontrolden_beri = tv.slice(0, 6).map((a) => { const o = prev.tiktok.son_videolar.find((b) => b.id === a.id); return o ? { baslik: a.baslik, artis: a.izlenme - o.izlenme } : null; }).filter(Boolean);
+    }
     if (prev?.tiktok?.takipci != null) { r.tiktok.takipci_artis = t.value.takipci - prev.tiktok.takipci; r.tiktok.begeni_artis = t.value.begeni - prev.tiktok.begeni; r.tiktok.onceki_kontrol = prev.zaman; }
   } else r.tiktok = { hata: "TikTok okunamadı" };
   r.instagram = "Instagram herkese açık sayılarını giriş yapmadan vermiyor; Instagram için PC açıkken Claude'a baktırılabilir.";
