@@ -11,7 +11,8 @@ async function flush() {
   const id = await memId().catch(() => null);
   if (!id) return;
   const batch = q.splice(0);
-  try { await fetch(`${API}/api/log?id=${id}`, { method: "POST", body: JSON.stringify(batch) }); }
+  // Başka kökenden (GitHub Pages) no-cors POST: cevap okunamaz ama kayıt Netlify'a ulaşır (CORS izni gerekmez)
+  try { await fetch(`${API}/api/log?id=${id}`, { method: "POST", body: JSON.stringify(batch.slice(-150)), ...(API ? { mode: "no-cors" } : {}) }); }
   catch { q.unshift(...batch); }
 }
 setInterval(flush, 60000);   // Netlify ücretsiz kotası: ayda 125 bin çağrı; dakikada 1 = ~43 bin
