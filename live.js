@@ -47,6 +47,7 @@ function outGain() {
 }
 let wakeFrame = -1e9;
 export const markWake = () => { wakeFrame = micFrames; };
+export const recentMic = () => ring.slice();
 const ring = [];           // son ~1,6 sn mikrofon sesi: "Jarvis, hava nasıl" tek nefeste söylenince baş kısmı kaybolmasın       // müzik çalarken mikrofon bırakılır (iOS ikisine aynı anda izin vermiyor)
 const micSubs = new Set();
 /** Müzik için mikrofonu ve ses bağlamını bırak (on) — Spotify ancak böyle çalabiliyor. */

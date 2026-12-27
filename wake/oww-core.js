@@ -10,10 +10,12 @@ export class OWW {
     this.embs = [];                        // her biri Float32Array(96)
     this.busy = false;
   }
-  push(int16) {
+  push(int16, cap = true) {
     const f = new Float32Array(int16.length);
     for (let i = 0; i < int16.length; i++) f[i] = int16[i];
-    const n = new Float32Array(this.raw.length + f.length); n.set(this.raw); n.set(f, this.raw.length); this.raw = n;
+    let n = new Float32Array(this.raw.length + f.length); n.set(this.raw); n.set(f, this.raw.length);
+    if (cap && n.length > 1280 * 30) n = n.slice(n.length - 1280 * 6);   // iPad yetişemezse 2,4 sn birikince eskiyi at
+    this.raw = n;
   }
   // Biriken her 1280 örnek için skor döndürür (en yüksek skor).
   async run() {

@@ -2,7 +2,7 @@
 // Ortak, hep açık mikrofonu dinler; Safari ses tanıması gibi sürekli yeniden başlamadığı için
 // Spotify'ı durdurmaz ve tekrar tekrar mikrofon izni istemez.
 // Model: github.com/dscripka/openWakeWord (kod Apache-2.0, hazır modeller CC BY-NC-SA 4.0, kişisel kullanım).
-import { getMic, onMicFrame, markWake } from "./live.js";
+import { getMic, onMicFrame, markWake, recentMic } from "./live.js";
 import { OWW } from "./wake/oww-core.js";
 
 function loadOrt() {
@@ -29,11 +29,7 @@ export class WakeWord {
     onMicFrame((buf) => this._frame(buf));
   }
   _frame(buf) {
-    // Mikrofon bir süre kesildiyse (müzik) eski sesi unut; yoksa duraklatılmışken de dinlemeye devam et,
-    // böylece Jarvis susar susmaz "Jarvis" dendiğinde ısınma süresi gerekmez.
-    const now = Date.now();
-    if (now - (this.lastFrame || 0) > 1000) this.oww = new OWW(this.ort, this.sessions);
-    this.lastFrame = now;
+    if (this.paused) return;   // Jarvis konuşurken işlem yapma (iPad yorulup geride kalmasın)
     this.oww.push(new Int16Array(buf));
     this.oww.run().then((s) => {
       if (s === null) return;
@@ -54,7 +50,10 @@ export class WakeWord {
   pause() { this.paused = true; }
   resume() {
     if (!this.paused) return;
-    this.ignoreUntil = Date.now() + 250;   // duraklarken biriken puanları sayma
+    // Sıfırdan başla ama son ~1,5 sn sesle ısıt: Jarvis susar susmaz "Jarvis" dendiğinde de duysun
+    this.oww = new OWW(this.ort, this.sessions);
+    for (const d of recentMic()) this.oww.push(new Int16Array(d), false);
+    this.ignoreUntil = Date.now() + 400;
     this.recent = [];
     this.paused = false;
   }
