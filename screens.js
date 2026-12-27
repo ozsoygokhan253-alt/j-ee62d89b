@@ -1,7 +1,7 @@
 import { leagueTable, football } from "./brain.js";
 // Ekranlar: ana HUD + futbol, haber, hava, piyasa, hafıza, müzik (Spotify), fotoğraf çerçevesi, gece saati.
 // Kaydırarak ya da Jarvis'e söyleyerek (show_screen) geçilir; geçişte tek bir "tarama" animasyonu oynar.
-import { settings, notes, reminders } from "./store.js";
+import { settings, notes, reminders, todo } from "./store.js";
 import * as spotify from "./spotify.js";
 
 const $ = (id) => document.getElementById(id);
@@ -250,19 +250,21 @@ loaders.piyasa = async () => {
 // ───────── Hafıza ve ajanda ─────────
 export function renderMemory() {
   const el = $("s-hafiza")?.querySelector(".content"); if (!el) return;
-  const ns = notes.all(), rs = reminders.all();
+  const ns = notes.all(), rs = reminders.all(), td = todo.all();
   el.innerHTML = `
+    ${td.length ? `<div><p class="lbl">Liste</p><div class="list">${td.map((t, i) => `<div class="item"><span class="res">○</span><span>${esc(t.text)}</span><button class="x" data-todo="${i}" aria-label="Tamamlandı">✓</button></div>`).join("")}</div></div>` : ""}
     <div><p class="lbl">Senin hakkında bildiklerim</p>
       ${ns.length ? `<div class="list">${ns.map((n, i) => ({ n, i })).reverse().map(({ n, i }) => `<div class="item"><span></span><span>${esc(n.text)}</span><button class="x" data-note="${i}" aria-label="Sil">×</button></div>`).join("")}</div>`
         : '<p class="empty">Henüz bir şey kaydetmedim. “Jarvis, şunu unutma” diyerek bana bir şey öğretebilirsin.</p>'}</div>
     <div><p class="lbl">Alarmlar ve hatırlatmalar</p>
       ${rs.length ? `<div class="list">${rs.map((r) => `<div class="item"><span class="res" style="color:var(--${r.kind === "alarm" ? "signal" : "glass"})">${r.kind === "alarm" ? "A" : "H"}</span><span>${esc(r.text)}<br><small>${fmtDay(new Date(r.at), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</small></span><button class="x" data-rem="${r.id}" aria-label="Sil">×</button></div>`).join("")}</div>`
         : '<p class="empty">Kurulu alarm yok. “Jarvis, yarın yedide beni uyandır” de.</p>'}</div>`;
+  el.querySelectorAll("[data-todo]").forEach((b) => b.addEventListener("click", () => { todo.remove(b.dataset.todo); renderMemory(); }));
   el.querySelectorAll("[data-note]").forEach((b) => b.addEventListener("click", () => { notes.remove(+b.dataset.note); renderMemory(); }));
   el.querySelectorAll("[data-rem]").forEach((b) => b.addEventListener("click", () => { reminders.remove(b.dataset.rem); renderMemory(); window.dispatchEvent(new Event("jarvis-reminders")); }));
 }
 loaders.hafiza = async () => renderMemory();
-window.addEventListener("jarvis-changed", (e) => { if (/notes|reminders/.test(e.detail)) renderMemory(); });
+window.addEventListener("jarvis-changed", (e) => { if (/notes|reminders|todo/.test(e.detail)) renderMemory(); });
 
 // ───────── Müzik (Spotify) ─────────
 const IC = {

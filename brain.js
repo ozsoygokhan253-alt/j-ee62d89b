@@ -1,7 +1,7 @@
 // Jarvis'in beyni: Gemini API (ücretsiz anahtar), doğrudan tarayıcıdan.
 // Araçlar fonksiyon çağrısıyla yapılır; web araması ayrı bir "Google Search grounding" isteğidir
 // (bazı modellerde arama ile fonksiyon çağrısı aynı istekte birleşmiyor).
-import { notes, reminders, history, settings, archive } from "./store.js";
+import { notes, reminders, history, settings, archive, todo } from "./store.js";
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
 // Ücretsiz kotada ölçülen: 3.1-flash-lite ~1,5 sn, flash-lite-latest ~1,7 sn. Büyük modeller 15-100 sn sürüyor.
@@ -51,6 +51,7 @@ export function systemPrompt() {
   const n = notes.all().map((x, i) => `${i}. ${x.text}`).join("\n") || "(henüz not yok)";
   const r = reminders.all().map((x) => `- [${x.id}] ${new Date(x.at).toLocaleString("tr-TR")}: ${x.text}`).join("\n") || "(yok)";
   return `Sen Jarvis'sin: sahibinin kişisel asistanısın. Bir tablet panelinde 7/24 açıksın; seninle SESLİ konuşuluyor ve cevabın yüksek sesle okunuyor.
+Jarvis ses seviyesi: ${s.volume ?? 100}/100.
 Şu an: ${fmt.format(now)} (Türkiye saati, ISO: ${now.toISOString()}). Sahibinin şehri: ${s.city}.
 
 Konuşma tarzı:
@@ -72,6 +73,8 @@ Araçlar:
 - Bir işlem istendiğinde (müzik açma, alarm, ekran, hava vb.) HER SEFERİNDE ilgili aracı çağır. Daha önce bir hata almış olsan bile bunu hatırlayıp tekrarlama; durum değişmiş olabilir, aracı yeniden dene ve sadece aracın şimdi döndürdüğü sonucu söyle.
 - Sahibinin Spotify Premium hesabı var.
 - Mesaj gönderme, satın alma gibi şeyleri yapamazsın; dürüstçe söyle.
+
+Yapılacaklar / alışveriş listesi: ${todo.all().map((x) => x.text).join(", ") || "(boş)"}
 
 Kalıcı notların:
 ${n}
@@ -98,6 +101,10 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: {} } },
     { name: "prayer_times", description: "Bir şehrin bugünkü (ya da verilen tarihin) namaz vakitlerini (Diyanet yöntemi) verir: imsak, güneş, öğle, ikindi, akşam, yatsı.",
       parameters: { type: "OBJECT", properties: { city: { type: "STRING", description: "Boşsa sahibinin şehri" }, date: { type: "STRING", description: "YYYY-MM-DD; boşsa bugün" } } } },
+    { name: "set_volume", description: "Jarvis'in kendi konuşma sesini ayarlar (0-100). 'Sesini kıs' ≈ mevcut-25, 'sesini aç' ≈ mevcut+25, 'fısılda' ≈ 30. Spotify müziğinin sesi değil.",
+      parameters: { type: "OBJECT", properties: { level: { type: "INTEGER", description: "0-100" } }, required: ["level"] } },
+    { name: "todo", description: "Yapılacaklar / alışveriş listesini yönetir. 'Listeye süt ekle' → add; 'sütü aldım', 'şunu sil' → remove; 'listemde ne var' → list; 'listeyi temizle' → clear.",
+      parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["add", "remove", "list", "clear"] }, items: { type: "ARRAY", items: { type: "STRING" }, description: "Eklenecek ya da silinecek maddeler" } }, required: ["action"] } },
     { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
       parameters: { type: "OBJECT", properties: { url: { type: "STRING" } }, required: ["url"] } },
     { name: "save_note", description: "Sahibi hakkında kalıcı bir notu hafızaya yazar.",
@@ -317,6 +324,13 @@ export async function runTool(name, args, key, model, onEvent) {
     case "todays_matches": onEvent?.("search", "maç programı"); return matchesOn(args.league, args.date);
     case "market": onEvent?.("search", "piyasalar"); return market();
     case "prayer_times": onEvent?.("search", "namaz vakitleri"); return prayerTimes(args.city, args.date);
+    case "set_volume": { const v = Math.max(5, Math.min(100, Math.round(args.level))); settings.set({ ...settings.get(), volume: v }); return { ok: true, ses: v, not: "Gece 23:00-08:00 arası ses otomatik yarıya iner." }; }
+    case "todo": {
+      if (args.action === "add") { (args.items || []).forEach((x) => todo.add(x)); onEvent?.("changed"); return { ok: true, liste: todo.all().map((x) => x.text) }; }
+      if (args.action === "remove") { const r = (args.items || []).map((x) => todo.remove(x)); onEvent?.("changed"); return { silinen: r.filter(Boolean), bulunamayan: (args.items || []).filter((_, i) => !r[i]), liste: todo.all().map((x) => x.text) }; }
+      if (args.action === "clear") { todo.clear(); onEvent?.("changed"); return { ok: true }; }
+      return { liste: todo.all().map((x) => x.text) };
+    }
     case "league_table": onEvent?.("search", "puan durumu"); return leagueTable(args.league);
     case "end_conversation": ui.endConversation?.(); return { ok: true, not: "Kısa bir veda cümlesi söyle (örn. 'Rica ederim efendim'), soru sorma." };
     case "read_page": onEvent?.("search", "sayfa okunuyor"); return readPage(args.url);

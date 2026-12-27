@@ -1,7 +1,7 @@
 // Hafıza yedeği ve tanı kaydı Netlify fonksiyonlarında; site başka yerde barınıyorsa oraya git
 export const API = location.hostname.endsWith("netlify.app") || location.hostname === "127.0.0.1" ? "" : "https://j-hiv3o0gfij4d1c.netlify.app";
 // Kalıcı veri cihazın localStorage'ında durur; sync.js bunu buluta (Netlify) yedekler.
-export const K = { settings: "jarvis.settings", notes: "jarvis.notes", reminders: "jarvis.reminders", history: "jarvis.history", archive: "jarvis.archive" };
+export const K = { settings: "jarvis.settings", notes: "jarvis.notes", reminders: "jarvis.reminders", history: "jarvis.history", archive: "jarvis.archive", todo: "jarvis.todo" };
 
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => {
@@ -18,6 +18,19 @@ export const notes = {
   all: () => read(K.notes, []),
   add: (text) => { const n = notes.all(); n.push({ text, at: new Date().toISOString() }); write(K.notes, n.slice(-500)); },
   remove: (i) => { const n = notes.all(); n.splice(i, 1); write(K.notes, n); },
+};
+
+// Yapılacaklar / alışveriş listesi
+export const todo = {
+  all: () => read(K.todo, []),
+  add: (text) => { const t = todo.all(); if (!t.some((x) => x.text.toLocaleLowerCase("tr") === text.toLocaleLowerCase("tr"))) t.push({ text, at: new Date().toISOString() }); write(K.todo, t.slice(-200)); },
+  remove: (match) => {
+    const t = todo.all(), m = String(match).toLocaleLowerCase("tr");
+    const i = /^\d+$/.test(m) ? +m : t.findIndex((x) => x.text.toLocaleLowerCase("tr").includes(m) || m.includes(x.text.toLocaleLowerCase("tr")));
+    if (i < 0 || i >= t.length) return null;
+    const [r] = t.splice(i, 1); write(K.todo, t); return r.text;
+  },
+  clear: () => write(K.todo, []),
 };
 
 export const reminders = {

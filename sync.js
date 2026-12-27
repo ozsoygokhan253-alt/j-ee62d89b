@@ -2,7 +2,7 @@
 // anahtar sunucuya gitmez; iPad sıfırlansa bile aynı anahtar girilince hafıza geri gelir.
 import { K, settings, API } from "./store.js";
 
-const KEYS = [K.notes, K.reminders, K.history, K.archive];
+const KEYS = [K.notes, K.reminders, K.history, K.archive, K.todo];
 const STAMP = "jarvis.syncStamp";
 let timer = null, idCache = null, ready = false;   // ready: bu oturumda buluttaki hal en az bir kez okundu
 

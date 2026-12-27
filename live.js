@@ -33,7 +33,19 @@ export function initAudio() {
 // iOS ana ekran uygulaması her yeni mikrofon isteğinde izin sorar ve mikrofon her
 // yeniden açıldığında Spotify'ı durdurur. Bu yüzden tek akış, tüm dinleyiciler ona abone.
 let mic = null;
-let micHeld = false;       // müzik çalarken mikrofon bırakılır (iOS ikisine aynı anda izin vermiyor)
+let micHeld = false;
+// Jarvis'in ses seviyesi (ayar, 0-100) — gece 23:00-08:00 arası yarıya iner
+let gainNode = null;
+export function volumeLevel() {
+  const v = (settings.get().volume ?? 100) / 100, h = new Date().getHours();
+  return settings.get().nightQuiet !== false && (h >= 23 || h < 8) ? v * 0.5 : v;
+}
+function outGain() {
+  if (!gainNode) { gainNode = ctx.createGain(); gainNode.connect(ctx.destination); }
+  gainNode.gain.value = volumeLevel();
+  return gainNode;
+}
+const ring = [];           // son ~1,6 sn mikrofon sesi: "Jarvis, hava nasıl" tek nefeste söylenince baş kısmı kaybolmasın       // müzik çalarken mikrofon bırakılır (iOS ikisine aynı anda izin vermiyor)
 const micSubs = new Set();
 /** Müzik için mikrofonu ve ses bağlamını bırak (on) — Spotify ancak böyle çalabiliyor. */
 export function holdMic(on) {
@@ -56,7 +68,7 @@ export async function getMic() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
   const src = ctx.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(ctx, "down-16k");
-  node.port.onmessage = (e) => { micFrames++; for (const f of micSubs) { try { f(e.data); } catch (err) { console.warn(err); } } };
+  node.port.onmessage = (e) => { micFrames++; ring.push(e.data); if (ring.length > 40) ring.shift(); for (const f of micSubs) { try { f(e.data); } catch (err) { console.warn(err); } } };
   src.connect(node);
   const mute = ctx.createGain(); mute.gain.value = 0;      // worklet çalışsın diye çıkışa bağlı ama sessiz
   node.connect(mute).connect(ctx.destination);
@@ -126,6 +138,8 @@ export class LiveSession {
 
     // Ortak mikrofon (yankı engelleme açık, Jarvis kendi sesini duymasın)
     await getMic();
+    // Uyanma kelimesinden hemen sonraki sözler: son 1 sn'yi baştan gönder (sessizse model yok sayar)
+    if (!initialText) for (const d of ring.slice(-25)) this._sendAudio(d);
     this.unsub = onMicFrame((d) => this._sendAudio(d));
 
     this.initialText = initialText;
@@ -219,7 +233,7 @@ export class LiveSession {
     for (let i = 0; i < n; i++) { ch[i] = dv.getInt16(i * 2, true) / 0x8000; sum += ch[i] * ch[i]; }
     const rms = Math.sqrt(sum / n);
     const src = ctx.createBufferSource();
-    src.buffer = buf; src.connect(ctx.destination);
+    src.buffer = buf; src.connect(outGain());
     const at = Math.max(ctx.currentTime + 0.02, this.nextTime);
     src.start(at);
     setTimeout(() => setLevel(rms * 4), Math.max(0, (at - ctx.currentTime) * 1000));   // küre Jarvis'in sesine tepki versin
