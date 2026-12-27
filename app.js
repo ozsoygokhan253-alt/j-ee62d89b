@@ -181,6 +181,13 @@ async function showModel() {
 }
 
 // --- Başlat ---
+// QR ile anahtar aktarımı: ...netlify.app/#k=ANAHTAR (# sonrası sunucuya gitmez), kaydedip adresten sil
+if (location.hash.startsWith("#k=")) {
+  const k = decodeURIComponent(location.hash.slice(3)).trim();
+  if (k.length > 20) settings.set({ ...settings.get(), geminiKey: k });
+  history.replaceState(null, "", location.pathname);
+}
+
 $("startBtn").addEventListener("click", async () => {
   unlock();
   try { initAudio(); } catch (e) { console.warn(e); }
