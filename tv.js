@@ -45,6 +45,7 @@ export async function st(p, opts = {}) {
   const r = await fetch(API + "/v1" + p, { ...opts, headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" } });
   return r.json().catch(() => ({ status: r.status }));
 }
+const OFFMSG = "TV tamamen kapalıyken internetten ulaşılamıyor; SmartThings onu çevrimdışı görüyor. Telefon ve bilgisayar TV'yi ev ağından uyandırabiliyor, iPad'in tarayıcısı bunu yapamıyor. Şu an açmak için: bilgisayar açıkken bana söyle ya da kumandayla aç. Kalıcı çözüm: alınacak SwitchBot Hub kızılötesiyle TV'yi de açar.";
 const tvlog = (x) => { try { window.__dlog?.("tv", x); } catch {} };
 const cmd = (capability, command, args = []) => st(`/devices/${TV_ID}/commands`, { method: "POST", body: JSON.stringify({ commands: [{ component: "main", capability, command, arguments: args }] }) });
 async function status() {
@@ -63,12 +64,16 @@ export async function tvControl(op, value) {
       case "on": {
         const h0 = await st(`/devices/${TV_ID}/health`).catch(() => null);
         if ((await status()).acik) return { tamam: "TV zaten açık" };
-        pcCommand("tv", { op: "wol" }, 5000).catch(() => {});   // PC açıksa ağdan da uyandırır (kapalıysa sessizce geçer)
-        const r = await cmd("switch", "on");
+        const wolP = pcCommand("tv", { op: "wol" }, 5000).catch(() => null);   // PC açıksa ağdan uyandırır
+        const r = await cmd("switch", "on").catch(() => null);
+        if (h0?.state === "OFFLINE") {
+          const w = await wolP;
+          if (!w || w.bilgisayar_acik === false || w.error) { tvlog({ op, saglik: "OFFLINE", pc: false }); return { error: OFFMSG, bilgisayar_gerekli: true }; }
+        }
         const rs = r?.results?.[0]?.status || r?.error?.code || JSON.stringify(r).slice(0, 80);
         for (let i = 0; i < 10; i++) { await wait(1500); if ((await status()).acik) { tvlog({ op, saglik: h0?.state, sonuc: rs, acildi: true, sn: (i + 1) * 1.5 }); return { tamam: "TV açıldı" }; } }
         tvlog({ op, saglik: h0?.state, sonuc: rs, acildi: false });
-        if (h0?.state === "OFFLINE") return { error: "TV kapalıyken SmartThings'e bağlı kalmıyor, bu yüzden bilgisayar kapalıyken uzaktan açamıyorum. Çözüm: TV'de Ayarlar > Genel > Ağ > Uzman Ayarları > 'Mobil ile Aç' seçeneğini Açık yapın. Bir kez yapınca TV'yi her zaman açabilirim." };
+        if (h0?.state === "OFFLINE") return { error: OFFMSG, bilgisayar_gerekli: true };
         return { error: "TV açma komutunu gönderdim ama TV açılmadı. TV'de 'Mobil ile Aç' ayarı kapalı olabilir ya da TV prizden kapalı." };
       }
       case "off": await cmd("switch", "off"); return { tamam: "TV kapatıldı" };
@@ -84,10 +89,13 @@ export async function tvControl(op, value) {
       case "app": {
         const ids = [APPS[norm(v)] || Object.entries(APPS).find(([k]) => norm(v).includes(k))?.[1]].flat().filter(Boolean);
         if (!ids.length) return { error: `TV'de "${v}" uygulamasını tanımıyorum`, bilinenler: Object.keys(APPS).join(", ") };
-        if (!(await status()).acik) { await cmd("switch", "on"); for (let i = 0; i < 8 && !(await status()).acik; i++) await wait(1500); await wait(2500); }
+        const on = await tvControl("on");
+        if (on.error) return on;
+        if (on.tamam === "TV açıldı") await wait(2500);
         let last, accepted = false;
         for (const id of ids) {
           last = await cmd("custom.launchapp", "launchApp", [id, v]);
+          if (last?.error?.code === "ConflictError") { const o2 = await tvControl("on"); if (o2.error) return o2; await wait(3000); last = await cmd("custom.launchapp", "launchApp", [id, v]); }
           const st8 = last?.results?.[0]?.status;
           if (st8 !== "ACCEPTED" && st8 !== "COMPLETED") continue;
           accepted = true;
