@@ -1,0 +1,159 @@
+import { settings, reminders, history } from "./store.js";
+import { ask, currentModel } from "./brain.js";
+import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
+import { Ear, supported as earSupported } from "./listen.js";
+import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
+
+const $ = (id) => document.getElementById(id);
+const orb = $("orb");
+let busy = false;
+let ear = null;
+
+function state(s, label) {
+  orb.dataset.state = s;
+  if (label !== undefined) $("status").textContent = label;
+  if (s !== "idle") wakeScreen();
+}
+
+// Gece karartmasını konuşma sırasında geçici olarak kaldır.
+let awakeTimer;
+function wakeScreen() {
+  document.body.dataset.awake = "1";
+  document.body.classList.remove("night");
+  clearTimeout(awakeTimer);
+  awakeTimer = setTimeout(() => { delete document.body.dataset.awake; tickClock(); }, 60000);
+}
+
+async function handle(text, { follow = true } = {}) {
+  if (busy) return;
+  busy = true;
+  $("heard").textContent = `“${text}”`;
+  $("reply").textContent = "";
+  state("thinking", "Düşünüyorum");
+  let answer;
+  try {
+    answer = await ask(text, (ev, arg) => {
+      if (ev === "search") state("thinking", `Arıyorum: ${arg}`);
+      if (ev === "changed") renderReminders();
+    });
+  } catch (e) {
+    console.error(e);
+    answer = `Bir sorun çıktı efendim: ${e.message}`;
+    state("error");
+  }
+  $("reply").textContent = answer;
+  state("speaking", "Konuşuyorum");
+  await speak(answer);
+  if (voiceError()) setSys(`Ses: ElevenLabs hatası, iPad sesi kullanıldı<br><small>${voiceError()}</small>`);
+  busy = false;
+  if (ear) { state("listening", "Dinliyorum…"); ear.resume(follow); }
+  else state("idle", "Hazır");
+}
+
+function startEar() {
+  if (!earSupported) { state("idle", "Bu tarayıcı ses tanımayı desteklemiyor · küreye dokun"); return; }
+  ear = new Ear({
+    onWake: (awake) => {
+      if (awake) { stopSpeaking(); state("listening", "Dinliyorum…"); $("heard").textContent = ""; }
+      else state("idle", "“Jarvis” de");
+    },
+    onInterim: (t) => { $("heard").textContent = t; },
+    onCommand: (t) => handle(t),
+    onError: (msg) => state("error", msg),
+  });
+  ear.start();
+  state("idle", "“Jarvis” de");
+}
+
+// Küreye dokununca: uyandırma kelimesi olmadan dinle.
+orb.addEventListener("click", () => {
+  if (!ear || busy) return;
+  stopSpeaking();
+  ear.pause();
+  state("listening", "Dinliyorum…");
+  ear.resume(true);
+});
+
+// --- Hatırlatmalar ve sabah özeti ---
+async function checkSchedule() {
+  for (const r of reminders.due()) {
+    reminders.remove(r.id);
+    renderReminders();
+    if (busy) continue;
+    busy = true; ear?.pause();
+    $("reply").textContent = `Hatırlatma: ${r.text}`;
+    state("speaking", "Hatırlatma");
+    await speak(`Efendim, hatırlatma: ${r.text}`);
+    busy = false; ear?.resume(false); state("idle", "“Jarvis” de");
+  }
+  const s = settings.get();
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const hm = now.toTimeString().slice(0, 5);
+  if (s.morning && hm === s.morning && localStorage.getItem("jarvis.morningDone") !== today && !busy) {
+    localStorage.setItem("jarvis.morningDone", today);
+    ear?.pause();
+    await handle("Günaydın. Bana kısa bir sabah özeti ver: bugünün tarihi, şehrimin hava durumu ve bugünkü hatırlatmalarım. En fazla dört cümle.", { follow: false });
+  }
+}
+
+// --- Ekranı açık tut ---
+let wakeLock = null;
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { keepAwake(); ear?.resume(false); } });
+
+// --- Ayarlar ---
+const form = $("settingsForm");
+function openSettings() {
+  const s = settings.get();
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === "checkbox") el.checked = !!s[el.name]; else el.value = s[el.name] ?? "";
+  }
+  $("settings").classList.remove("hidden");
+}
+$("gear").addEventListener("click", openSettings);
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const s = settings.get();
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    s[el.name] = el.type === "checkbox" ? el.checked : el.value.trim();
+  }
+  settings.set(s);
+  $("settings").classList.add("hidden");
+  refreshWeather(); showModel();
+});
+$("testVoice").addEventListener("click", async () => {
+  form.requestSubmit();
+  unlock();
+  await speak("Merhaba efendim, ben Jarvis. Sesim böyle.");
+  if (voiceError()) alert(`ElevenLabs çalışmadı, iPad sesi kullanıldı:\n${voiceError()}`);
+});
+$("forget").addEventListener("click", () => { history.clear(); alert("Sohbet geçmişi silindi (notlar duruyor)."); });
+
+async function showModel() {
+  const s = settings.get();
+  if (!s.geminiKey) { setSys("Gemini anahtarı yok · ⚙ ayarlar"); return; }
+  try {
+    const m = await currentModel();
+    setSys(`Beyin: ${m}<br>Ses: ${s.elevenKey && s.elevenVoice ? "ElevenLabs" : "iPad sesi"}<br>Kulak: ${earSupported ? "Safari ses tanıma" : "yok"}`);
+  } catch (e) { setSys(`Gemini hatası:<br><small>${e.message}</small>`); }
+}
+
+// --- Başlat ---
+$("startBtn").addEventListener("click", async () => {
+  unlock();
+  $("start").classList.add("hidden");
+  await keepAwake();
+  if (!settings.get().geminiKey) { openSettings(); }
+  startEar();
+});
+
+tickClock(); setInterval(tickClock, 10000);
+refreshWeather(); setInterval(refreshWeather, 15 * 60000);
+renderReminders();
+showModel();
+setInterval(checkSchedule, 15000);

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Jarvis">
+  <meta name="theme-color" content="#02060c">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>Jarvis</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="hud">
+    <section id="top">
+      <div id="clock">--:--</div>
+      <div id="date"></div>
+    </section>
+
+    <section id="center">
+      <div id="orb" data-state="off">
+        <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+        <div class="core"></div>
+      </div>
+      <div id="status">Başlatmak için dokun</div>
+      <div id="heard"></div>
+      <div id="reply"></div>
+    </section>
+
+    <section id="panels">
+      <div class="panel" id="weather"><h3>Hava</h3><div class="body">—</div></div>
+      <div class="panel" id="reminders"><h3>Hatırlatmalar</h3><div class="body">Yok</div></div>
+      <div class="panel" id="sys"><h3>Sistem</h3><div class="body">—</div></div>
+    </section>
+  </main>
+
+  <button id="gear" aria-label="Ayarlar">⚙</button>
+
+  <div id="start" class="overlay">
+    <div class="card">
+      <h1>J.A.R.V.I.S.</h1>
+      <p>Mikrofonu ve sesi açmak için bir kere dokun.</p>
+      <button id="startBtn">Başlat</button>
+    </div>
+  </div>
+
+  <div id="settings" class="overlay hidden">
+    <form class="card" id="settingsForm">
+      <h2>Ayarlar</h2>
+      <label>Gemini API anahtarı <input name="geminiKey" type="password" autocomplete="off" required></label>
+      <label>Gemini modeli <input name="geminiModel" placeholder="otomatik"></label>
+      <label>ElevenLabs API anahtarı <input name="elevenKey" type="password" autocomplete="off"></label>
+      <label>ElevenLabs ses ID <input name="elevenVoice" placeholder="ElevenLabs → Voices → ID"></label>
+      <label>Şehir <input name="city" placeholder="İstanbul"></label>
+      <label>Sabah özeti saati <input name="morning" type="time"></label>
+      <label class="row"><input name="nightDim" type="checkbox"> Gece ekranı karart (23:00–07:00)</label>
+      <div class="buttons">
+        <button type="button" id="testVoice">Sesi dene</button>
+        <button type="button" id="forget">Sohbeti unut</button>
+        <button type="submit">Kaydet</button>
+      </div>
+      <p class="hint">Anahtarlar sadece bu cihazda saklanır.</p>
+    </form>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
