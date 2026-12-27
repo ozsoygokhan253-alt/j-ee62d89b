@@ -149,7 +149,7 @@ async function handle(text, { follow = true } = {}) {
 }
 
 // Hızlı mod: Gemini Live (ses → ses). Bağlanamazsa eski yola (yazı → cevap → ses) düşer.
-async function startLive(text) {
+async function startLive(text, { oneShot = false } = {}) {
   if (live || busy) return;
   if (settings.get().liveMode === false) { if (text) return handle(text); ear?.resume(true); return; }
   busy = true; endAfter = false;
@@ -175,6 +175,7 @@ async function startLive(text) {
   });
   try {
     await live.start(text);
+    if (oneShot) endAfter = true;     // duyuru: söyleyip dinlemeyi bırak
   } catch (e) {
     console.warn(e);
     setSys(`Hızlı mod açılamadı, normal moda geçildi<br><small>${e.message}</small>`);
@@ -272,7 +273,7 @@ async function checkSchedule() {
     localStorage.setItem("jarvis.morningDone", today);
     ear?.pause();
     const prompt = "Günaydın. Bana kısa bir sabah özeti ver: bugünün tarihi, şehrimin hava durumu ve bugünkü hatırlatmalarım. En fazla dört cümle.";
-    if (settings.get().liveMode !== false) startLive(prompt); else await handle(prompt, { follow: false });
+    if (settings.get().liveMode !== false) startLive(prompt, { oneShot: true }); else await handle(prompt, { follow: false });
   }
 }
 
@@ -352,6 +353,35 @@ renderReminders();
 showModel();
 pullMemory().then((got) => { if (got) { renderReminders(); setSys("Hafıza buluttan geri yüklendi ✓"); } });
 setInterval(checkSchedule, 15000);
+
+// --- Maç bildirimi: tuttuğun takımın maçına 30 dk kala haber ver, bitince skoru söyle ---
+import("./brain.js").then(({ espnFootball }) => {
+  const DONE = "jarvis.announced";
+  const done = () => JSON.parse(localStorage.getItem(DONE) || "[]");
+  const mark = (k) => localStorage.setItem(DONE, JSON.stringify([...done(), k].slice(-50)));
+  async function watchMatch() {
+    const h = new Date().getHours();
+    if (h < 9 || busy || live || musicHold || !settings.get().geminiKey) return;
+    const team = settings.get().team || "Galatasaray";
+    const r = await espnFootball(team).catch(() => null);
+    if (!r) return;
+    const now = Date.now();
+    const nx = r.siradaki_maclar?.[0];
+    if (nx && new Date(nx.iso) - now > 0 && new Date(nx.iso) - now <= 30 * 60000 && !done().includes("pre:" + nx.iso)) {
+      mark("pre:" + nx.iso);
+      dlog("mac", { tur: "once", mac: nx.mac });
+      return startLive(`(Otomatik duyuru) Sahibine kısaca ve heyecanla haber ver: ${nx.mac} maçı ${nx.turnuva} kapsamında yarım saat sonra, ${nx.tarih_tr} saatinde başlıyor. Tek cümle, soru sorma.`, { oneShot: true });
+    }
+    const last = r.son_maclar?.[0];
+    if (last?.skor && now - new Date(last.iso) < 4 * 3600e3 && !done().includes("post:" + last.iso)) {
+      mark("post:" + last.iso);
+      dlog("mac", { tur: "sonra", mac: last.mac, skor: last.skor });
+      return startLive(`(Otomatik duyuru) Sahibine maç sonucunu kısaca söyle: ${last.mac} maçı ${last.skor} bitti (${r.takim} takımını tutuyor; sonuca göre sevin ya da teselli et). En fazla iki cümle, soru sorma.`, { oneShot: true });
+    }
+  }
+  setTimeout(watchMatch, 60000);
+  setInterval(watchMatch, 5 * 60000);
+});
 
 
 // ── Uygulama içi QR okuyucu (ana ekran uygulamasının kayıtları Safari'den ayrı olduğu için) ──

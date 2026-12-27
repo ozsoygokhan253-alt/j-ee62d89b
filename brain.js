@@ -200,7 +200,7 @@ function espnEvent(e) {
   return { mac: teams.map((x) => x.team?.displayName).join(" - "), skor: teams.every((x) => sc(x) != null) ? teams.map(sc).join("-") : null,
     durum: c.status?.type?.description, turnuva: e.league?.name || e.season?.displayName, tarih_tr: trTime(e.date), iso: e.date };
 }
-async function espnFootball(team) {
+export async function espnFootball(team) {
   const t = await espnFindTeam(team);
   if (!t) return null;
   const leagues = [t.league, ...ESPN_CUPS];
