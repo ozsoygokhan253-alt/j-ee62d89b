@@ -45,6 +45,8 @@ function outGain() {
   gainNode.gain.value = volumeLevel();
   return gainNode;
 }
+let wakeFrame = -1e9;
+export const markWake = () => { wakeFrame = micFrames; };
 const ring = [];           // son ~1,6 sn mikrofon sesi: "Jarvis, hava nasıl" tek nefeste söylenince baş kısmı kaybolmasın       // müzik çalarken mikrofon bırakılır (iOS ikisine aynı anda izin vermiyor)
 const micSubs = new Set();
 /** Müzik için mikrofonu ve ses bağlamını bırak (on) — Spotify ancak böyle çalabiliyor. */
@@ -139,7 +141,8 @@ export class LiveSession {
     // Ortak mikrofon (yankı engelleme açık, Jarvis kendi sesini duymasın)
     await getMic();
     // Uyanma kelimesinden hemen sonraki sözler: son 1 sn'yi baştan gönder (sessizse model yok sayar)
-    if (!initialText) for (const d of ring.slice(-25)) this._sendAudio(d);
+    // Uyandıktan sonra söylenenleri kaçırma, ama "Jarvis" kelimesinin kendisini gönderme
+    if (!initialText) { const since = Math.min(25, Math.max(0, micFrames - wakeFrame - 1)); for (const d of ring.slice(ring.length - since)) this._sendAudio(d); }
     this.unsub = onMicFrame((d) => this._sendAudio(d));
 
     this.initialText = initialText;

@@ -2,7 +2,7 @@
 // Ortak, hep açık mikrofonu dinler; Safari ses tanıması gibi sürekli yeniden başlamadığı için
 // Spotify'ı durdurmaz ve tekrar tekrar mikrofon izni istemez.
 // Model: github.com/dscripka/openWakeWord (kod Apache-2.0, hazır modeller CC BY-NC-SA 4.0, kişisel kullanım).
-import { getMic, onMicFrame } from "./live.js";
+import { getMic, onMicFrame, markWake } from "./live.js";
 import { OWW } from "./wake/oww-core.js";
 
 function loadOrt() {
@@ -46,7 +46,7 @@ export class WakeWord {
       if (s > 0.15) this.recent.push({ t, s });
       const sum = this.recent.reduce((a, x) => a + x.s, 0);
       const hit = s > this.th || (this.recent.length >= 2 && sum >= 0.4);
-      if (hit && t - this.last > 2000) { this.last = t; this.recent = []; this.paused = true; window.__dlog?.("wake", { stage: "UYANDI", s: +s.toFixed(3), sum: +sum.toFixed(3) }); this.onWake(); }
+      if (hit && t - this.last > 2000) { this.last = t; this.recent = []; this.paused = true; markWake(); window.__dlog?.("wake", { stage: "UYANDI", s: +s.toFixed(3), sum: +sum.toFixed(3) }); this.onWake(); }
     }).catch((e) => console.warn("wake", e));
   }
   pause() { this.paused = true; }
