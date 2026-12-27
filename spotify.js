@@ -61,7 +61,12 @@ async function api(path, { method = "GET", body, query } = {}) {
   if (!r.ok) {
     const msg = j?.error?.message || `Spotify ${r.status}`;
     if (r.status === 404 || /device/i.test(msg)) throw Object.assign(new Error("Açık bir Spotify cihazı yok. iPad'de Spotify uygulamasını bir kez aç."), { noDevice: true });
-    if (r.status === 403) throw new Error("Spotify bunu yapmaya izin vermedi (Premium gerekir)");
+    if (r.status === 403) {
+      const reason = j?.error?.reason;
+      if (reason === "PREMIUM_REQUIRED") throw new Error("Spotify bu işlem için Premium hesap istiyor");
+      if (/restriction/i.test(msg)) return null;   // ör. zaten duraklatılmışken duraklat: sorun değil
+      throw new Error(`Spotify izin vermedi: ${msg}`);
+    }
     throw new Error(msg);
   }
   return j;
