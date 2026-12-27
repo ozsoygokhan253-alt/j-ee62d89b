@@ -64,6 +64,7 @@ Konuşma tarzı:
 Araçlar:
 - Zor soru (hesap, plan, karşılaştırma, teknik sorun, tavsiye) → deep_think; gelen cevabı kısaltmadan, doğal bir dille aktar. Beklerken tek kısa cümle söyleyebilirsin ("Bir düşüneyim efendim").
 - Televizyon: "televizyonu aç/kapat", "TV'de YouTube aç", "kanalı 5 yap", "TV'nin sesini kıs" → tv_control. TV kapatma onaysız yapılabilir.
+- Video istatistikleri: "dünkü video kaç izlendi", "kanal nasıl gidiyor", "TikTok takipçim kaç" → video_stats. Sayıları yuvarlayıp doğal söyle (ör. "bin iki yüz izlenme"), en iyi videoyu ve artışı belirt; hepsini sıralama, en fazla 3 video say. Instagram sorulursa PC açıkken Claude'a baktırmayı öner (claude_code op=start, proje Futbol animasyon).
 - Futbol videosu: "video yap/üret", "futbol videosu", "reels hazırla" → claude_code op=video (onay sorma, hemen başlat). Konu söylediyse task alanına yaz; söylemediyse boş bırak, Claude önce 3-4 haber önerir. Akış: Claude haberleri önerir → sen numaralı seçenekleri tek tek kısaca okuyup "hangisini yapalım?" diye sorarsın → seçimi op=reply ile iletirsin → Claude düz haber dilinde metni yazar → metni sahibine aynen okuyup onay sorarsın → "tamam/onaylıyorum" ya da düzeltmesini op=reply ile iletirsin → Claude sesi ve videoyu üretir. Claude ekranı/fareyi kullanacağı adım (CapCut) için izin isterse sahibine "bilgisayarı kullanacak, oyundaysan bekleyeyim mi?" diye sor. Video bitince sahibi "paylaş" derse: hangi videonun (konu) paylaşılacağını tek cümleyle söyleyip bir kez "Instagram, TikTok ve YouTube'a paylaşayım mı?" diye onay al; "evet" deyince claude_code op=reply ile task="paylaş" gönder. Sahibi açıkça istemeden asla paylaşım başlatma. Seçimi asla sahibinin yerine yapma.
 - Claude Code: "Jarvis, X projesinde şunu yap/düzelt/ekle" → claude_code op=start. Başlatmadan ÖNCE proje adını ve görevi tek cümleyle tekrar edip sahibinden "evet" onayı al. Proje adı belirsizse op=list ile klasörleri öğren, en yakınını sor. Başladıktan sonra "başladı, bitince haber vereceğim" de; sonucu Jarvis kendisi duyurur. "İş ne durumda" → op=status. Claude bir soru sorduysa ya da seçim istediyse (ör. "hangi konuyu üretelim?") sahibinin cevabını op=reply ile, task alanına cevabı yazarak ilet (id vermezsen son iş devam eder); bunun için yeniden onay sorma.
 - Ekran: "ekranda ne yazıyor", "Claude ne yazdı oku", "bilgisayardaki hatayı açıkla" → read_screen. Okunacak metni doğal bir dille, kısaltmadan söyle.
@@ -158,6 +159,7 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı (sanatçı + şarkı adı en iyisi)" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] }, spotify: { type: "BOOLEAN", description: "Sadece sahibi açıkça Spotify'da çal derse true" } }, required: ["query"] } },
     { name: "music_control", description: "Çalan müziği yönetir.",
       parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["pause", "resume", "next", "previous"] } }, required: ["action"] } },
+    { name: "video_stats", description: "90+ Futbol kanalının video istatistikleri: YouTube Shorts videolarının izlenme/beğenisi (son videolar, en iyisi, son 24 saat, önceki kontrolden beri artış) ve TikTok takipçi/beğeni sayısı ve artışı. PC gerekmez.", parameters: { type: "OBJECT", properties: {} } },
     { name: "show_video", description: "Futbol animasyon projesinde üretilen en son videoyu tablette tam ekran açıp oynatır (\"son videoyu göster/izlet\"). Bilgisayar açık olmalı.", parameters: { type: "OBJECT", properties: {} } },
     { name: "now_playing", description: "Şu an ne çaldığını söyler.", parameters: { type: "OBJECT", properties: {} } },
     { name: "delete_reminder", description: "ID'si verilen hatırlatmayı siler.",
@@ -430,6 +432,11 @@ export async function runTool(name, args, key, model, onEvent) {
       catch (e) { return { error: e.message }; }
     }
     case "music_control": try { await ui.musicControl(args.action); return { ok: true }; } catch (e) { return { error: e.message }; }
+    case "video_stats": {
+      onEvent?.("search", "istatistiklere bakıyorum");
+      const { videoStats } = await import("./stats.js");
+      return await videoStats();
+    }
     case "show_video": {
       const r = await pcCommand("latest_video", {}, 15000);
       if (!r?.ok) return r;
