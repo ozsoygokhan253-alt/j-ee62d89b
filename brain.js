@@ -403,7 +403,9 @@ export async function runTool(name, args, key, model, onEvent) {
     case "tv_control": {
       onEvent?.("search", "televizyon");
       const { tvControl } = await import("./tv.js");
-      return await tvControl(args.op, args.value);
+      const r = await tvControl(args.op, args.value);
+      try { window.__dlog?.("tv_cagri", { args, sonuc: JSON.stringify(r).slice(0, 250) }); } catch {}
+      return r;
     }
     case "deep_think": {
       // Akıllı modeller ücretsizde ~1 dk sürüyor: arka planda düşün, hazır olunca Jarvis kendisi söylesin

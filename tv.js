@@ -45,6 +45,7 @@ export async function st(p, opts = {}) {
   const r = await fetch(API + "/v1" + p, { ...opts, headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" } });
   return r.json().catch(() => ({ status: r.status }));
 }
+const tvlog = (x) => { try { window.__dlog?.("tv", x); } catch {} };
 const cmd = (capability, command, args = []) => st(`/devices/${TV_ID}/commands`, { method: "POST", body: JSON.stringify({ commands: [{ component: "main", capability, command, arguments: args }] }) });
 async function status() {
   const [d, h] = await Promise.all([st(`/devices/${TV_ID}/status`), st(`/devices/${TV_ID}/health`)]);
@@ -60,10 +61,15 @@ export async function tvControl(op, value) {
     switch (op) {
       case "status": return await status();
       case "on": {
+        const h0 = await st(`/devices/${TV_ID}/health`).catch(() => null);
+        if ((await status()).acik) return { tamam: "TV zaten açık" };
         pcCommand("tv", { op: "wol" }, 5000).catch(() => {});   // PC açıksa ağdan da uyandırır (kapalıysa sessizce geçer)
-        await cmd("switch", "on");
-        for (let i = 0; i < 8; i++) { await wait(1500); if ((await status()).acik) return { tamam: "TV açıldı" }; }
-        return { error: "TV açılamadı. TV'nin ayarlarında 'Mobil ile Aç / Ağ bekleme modu' kapalı olabilir ya da TV prizden kapalı." };
+        const r = await cmd("switch", "on");
+        const rs = r?.results?.[0]?.status || r?.error?.code || JSON.stringify(r).slice(0, 80);
+        for (let i = 0; i < 10; i++) { await wait(1500); if ((await status()).acik) { tvlog({ op, saglik: h0?.state, sonuc: rs, acildi: true, sn: (i + 1) * 1.5 }); return { tamam: "TV açıldı" }; } }
+        tvlog({ op, saglik: h0?.state, sonuc: rs, acildi: false });
+        if (h0?.state === "OFFLINE") return { error: "TV kapalıyken SmartThings'e bağlı kalmıyor, bu yüzden bilgisayar kapalıyken uzaktan açamıyorum. Çözüm: TV'de Ayarlar > Genel > Ağ > Uzman Ayarları > 'Mobil ile Aç' seçeneğini Açık yapın. Bir kez yapınca TV'yi her zaman açabilirim." };
+        return { error: "TV açma komutunu gönderdim ama TV açılmadı. TV'de 'Mobil ile Aç' ayarı kapalı olabilir ya da TV prizden kapalı." };
       }
       case "off": await cmd("switch", "off"); return { tamam: "TV kapatıldı" };
       case "volume": await cmd("audioVolume", "setVolume", [Math.max(0, Math.min(100, Math.round(+v)))]); return { ses: +v };
@@ -95,6 +101,7 @@ export async function tvControl(op, value) {
       default: return { error: "Bilinmeyen TV işlemi" };
     }
   } catch (e) {
+    tvlog({ op, hata: e.message });
     if (e.message === "no-login") return await pcCommand("tv", { op, value }, op === "on" ? 20000 : 10000);   // iPad girişi yoksa eski yol (PC)
     return { error: e.message };
   }
