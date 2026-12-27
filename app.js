@@ -452,6 +452,7 @@ $("startBtn").addEventListener("click", async () => {
 
 initScreens();
 import("./tv.js").then((m) => m.tvKeepAlive()).catch(() => {});
+import("./home.js").then((m) => { m.warmDevices(); setInterval(m.warmDevices, 30 * 60000); }).catch(() => {});
 import("./backup.js").then((m) => m.initBackup()).catch(() => {});
 initOrb($("orbCanvas"));
 spotify.handleRedirect().then((ok) => { if (ok) { setSys("Spotify bağlandı"); go("muzik"); refreshMusic(); } }).catch((e) => setSys(`Spotify: ${e.message}`));

@@ -10,8 +10,21 @@ async function devices() {
     // aç/kapa hangi bileşende? (bazı eWeLink cihazlarında "main" dışında)
     swComp: (d.components || []).find((c) => c.capabilities.some((x) => x.id === "switch"))?.id || "main" }));
   cacheAt = Date.now();
+  try { localStorage.setItem("jarvis.devices", JSON.stringify(cache.map((d) => ({ ad: d.ad, tip: d.tip, sw: d.yetenek.includes("switch"), ac: d.yetenek.includes("airConditionerMode") })))); } catch {}
   return cache;
 }
+// Sistem istemi için: evdeki cihazların gerçek adları (eşzamanlı, son bilinen liste)
+export function knownDevicesText() {
+  try {
+    const l = JSON.parse(localStorage.getItem("jarvis.devices") || "[]");
+    const mem = JSON.parse(localStorage.getItem("jarvis.homeAlias") || "{}");
+    if (!l.length) return "";
+    const tur = (d) => /tv/i.test(d.tip) ? "televizyon" : d.ac ? "klima" : /switch|plug/i.test(d.tip) ? "aç/kapa cihazı (soba olabilir)" : (d.tip || "cihaz");
+    const al = Object.entries(mem).slice(0, 10).map(([k]) => k).join(", ");
+    return `Evdeki SmartThings cihazları (gerçek adlarıyla; smart_home'a bu adları ver): ${l.map((d) => `"${d.ad}" (${tur(d)})`).join(", ")}. Sahibi soba derken TV olmayan aç/kapa cihazını kastediyor.${al ? " Daha önce eşleşen adlar: " + al + "." : ""} Dyson hava temizleyici ayrıca bilgisayar üzerinden yönetilir.`;
+  } catch { return ""; }
+}
+export async function warmDevices() { try { cache = null; await devices(); } catch {} }
 export async function deviceDump() { try { return (await devices()).map((d) => `${d.ad} [${d.swComp}] ${d.yetenek.filter((c) => !/^(healthCheck|refresh|ocf|execute)/.test(c)).slice(0, 6).join(",")}`).join(" | ").slice(0, 600); } catch (e) { return "hata: " + e.message; } }
 // Günlük adlar → cihaz adında/türünde aranacak kelimeler
 const ALIAS = [
