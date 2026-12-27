@@ -6,7 +6,7 @@ import { setLevel } from "./orb.js";
 
 const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 export const LIVE_MODELS = ["gemini-4-live", "gemini-live-1", "gemini-3.8-live"];
-const IDLE_MS = 8000;      // cevap bittikten sonra bu kadar sessizlikte oturumu kapat
+const IDLE_MS = 10000;      // cevap bittikten sonra bu kadar sessizlikte oturumu kapat
 const IN_RATE = 16000;     // Live'a giden ses
 const OUT_RATE = 24000;    // Live'dan gelen ses
 
@@ -116,6 +116,7 @@ export class LiveSession {
   constructor(cb) { this.cb = cb; this.closed = false; this.sources = []; this.nextTime = 0; this.inText = ""; this.outText = ""; this.pending = []; }
 
   async start(initialText) {
+    this.t0 = Date.now();
     const s = settings.get();
     if (!s.geminiKey) throw new Error("Gemini anahtarı yok");
     initAudio();
@@ -172,7 +173,10 @@ export class LiveSession {
     if (!this.sources.length) {   // dinlerken küre mikrofona tepki versin
       const v = new Int16Array(buf); let sum = 0;
       for (let i = 0; i < v.length; i += 4) sum += v[i] * v[i];
-      setLevel(Math.sqrt(sum / (v.length / 4)) / 6000);
+      const rms = Math.sqrt(sum / (v.length / 4));
+      setLevel(rms / 6000);
+      // Sahibi konuşuyorsa oturumu kapatma (yazıya çevirme geç geldiği için sese bakıyoruz)
+      if (rms > 700 && Date.now() - (this.lastVoiceArm || 0) > 500 && Date.now() - (this.lastEvent || this.t0 || 0) < 45000) { this.lastVoiceArm = Date.now(); this._armIdle(); }
     }
     const msg = JSON.stringify({ realtimeInput: { audio: { data: b64(buf), mimeType: `audio/pcm;rate=${IN_RATE}` } } });
     if (this.ready && this.ws.readyState === 1) this.ws.send(msg);
@@ -180,6 +184,7 @@ export class LiveSession {
   }
 
   async _message(m) {
+    if (m.serverContent || m.toolCall) this.lastEvent = Date.now();
     const sc = m.serverContent;
     if (m.toolCall) {
       this.cb.onState?.("thinking", "Bakıyorum…");
