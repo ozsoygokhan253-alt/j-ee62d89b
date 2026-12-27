@@ -35,7 +35,7 @@ export const todo = {
 
 export const reminders = {
   all: () => read(K.reminders, []).sort((a, b) => a.at.localeCompare(b.at)),
-  add: (at, text, kind = "reminder", repeat = null) => { const r = reminders.all(); const id = Date.now().toString(36); r.push({ id, at, text, kind, ...(repeat ? { repeat } : {}) }); write(K.reminders, r); return id; },
+  add: (at, text, kind = "reminder", repeat = null, act = null) => { const r = reminders.all(); const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 4); r.push({ id, at, text, kind, ...(repeat ? { repeat } : {}), ...(act ? { act } : {}) }); write(K.reminders, r); return id; },
   // Tekrarlayan kaydı bir sonraki uygun güne kaydır; yoksa sil.
   advance: (rec) => {
     const next = nextRepeat(rec.at, rec.repeat);

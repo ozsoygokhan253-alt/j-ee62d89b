@@ -31,9 +31,9 @@ async function status(d) {
   const s = (await st(`/devices/${d.id}/status`))?.components?.main || {}, h = await st(`/devices/${d.id}/health`);
   const v = (cap, attr) => s[cap]?.[attr]?.value;
   return { ad: d.ad, cevrimici: h?.state !== "OFFLINE", acik: v("switch", "switch"), sicaklik: v("temperatureMeasurement", "temperature"),
-    hedef_sicaklik: v("thermostatHeatingSetpoint", "heatingSetpoint"), fan: v("fanSpeed", "fanSpeed") ?? v("airConditionerFanMode", "fanMode"),
+    hedef_sicaklik: v("thermostatCoolingSetpoint", "coolingSetpoint") ?? v("thermostatHeatingSetpoint", "heatingSetpoint"), fan: v("fanSpeed", "fanSpeed") ?? v("airConditionerFanMode", "fanMode"),
     hava_kalitesi: v("airQualitySensor", "airQuality") ?? v("dustSensor", "fineDustLevel"), pm25: v("fineDustSensor", "fineDustLevel"), nem: v("relativeHumidityMeasurement", "humidity"),
-    guc_w: v("powerMeter", "power"), mod: v("airPurifierFanMode", "airPurifierFanMode") ?? v("thermostatMode", "thermostatMode") };
+    guc_w: v("powerMeter", "power"), mod: v("airConditionerMode", "airConditionerMode") ?? v("airPurifierFanMode", "airPurifierFanMode") ?? v("thermostatMode", "thermostatMode") };
 }
 export async function homeControl({ op, device, value }) {
   try {
@@ -60,13 +60,19 @@ export async function homeControl({ op, device, value }) {
           if (i === 3) { log({ cihaz: d.ad, dogrulama: sv }); return { error: `Komutu gönderdim ama ${d.ad} hâlâ "${sv === "on" ? "açık" : sv === "off" ? "kapalı" : sv}" görünüyor. Cihaz eWeLink'te çevrimdışı olabilir ya da SmartThings bağlantısı gecikiyor.` }; }
         }
       }
-      case "temperature": if (!has("thermostatHeatingSetpoint")) return { error: `${d.ad} sıcaklık ayarı desteklemiyor` }; await send(d.id, "thermostatHeatingSetpoint", "setHeatingSetpoint", [+value]); return { tamam: `${d.ad} ${value} dereceye ayarlandı` };
+      case "temperature": {
+        const cap = has("thermostatCoolingSetpoint") && (!has("thermostatHeatingSetpoint") || /klima|ac\b|air/i.test(d.ad + d.tip)) ? ["thermostatCoolingSetpoint", "setCoolingSetpoint"] : has("thermostatHeatingSetpoint") ? ["thermostatHeatingSetpoint", "setHeatingSetpoint"] : null;
+        if (!cap) return { error: `${d.ad} sıcaklık ayarı desteklemiyor` };
+        await send(d.id, cap[0], cap[1], [+value]); return { tamam: `${d.ad} ${value} dereceye ayarlandı` };
+      }
       case "level": {
+        if (has("airConditionerFanMode")) { const F = ["auto", "low", "medium", "high", "turbo"]; const f = isNaN(+value) ? String(value) : F[Math.max(0, Math.min(4, Math.round(+value / 2.5)))]; await send(d.id, "airConditionerFanMode", "setFanMode", [f]); return { tamam: `${d.ad} fanı ${f}` }; }
         if (has("fanSpeed")) { await send(d.id, "fanSpeed", "setFanSpeed", [Math.round(+value)]); return { tamam: `${d.ad} fan ${value}` }; }
         if (has("switchLevel")) { await send(d.id, "switchLevel", "setLevel", [Math.round(+value)]); return { tamam: `${d.ad} seviye %${value}` }; }
         return { error: `${d.ad} seviye ayarı desteklemiyor` };
       }
       case "mode": {
+        if (has("airConditionerMode")) { const M = { soğutma: "cool", sogutma: "cool", serin: "cool", ısıtma: "heat", isitma: "heat", sıcak: "heat", otomatik: "auto", nem: "dry", kurutma: "dry", fan: "wind", vantilatör: "wind" }; const m = M[String(value).toLocaleLowerCase("tr")] || String(value); await send(d.id, "airConditionerMode", "setAirConditionerMode", [m]); return { tamam: `${d.ad} ${value} modunda` }; }
         if (has("airPurifierFanMode")) { await send(d.id, "airPurifierFanMode", "setAirPurifierFanMode", [String(value)]); return { tamam: `${d.ad} modu ${value}` }; }
         if (has("thermostatMode")) { await send(d.id, "thermostatMode", "setThermostatMode", [String(value)]); return { tamam: `${d.ad} modu ${value}` }; }
         return { error: `${d.ad} mod ayarı desteklemiyor` };

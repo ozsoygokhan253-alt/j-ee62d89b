@@ -342,6 +342,20 @@ async function checkSchedule() {
     if (r.repeat) reminders.advance(r); else reminders.remove(r.id);
     renderReminders();
     dlog("zaman", { kind: r.kind, text: r.text, at: r.at });
+    if (r.kind === "device" && r.act) {
+      (async () => {
+        let res;
+        try {
+          if (r.act.target === "tv") res = await (await import("./tv.js")).tvControl(r.act.op, r.act.value);
+          else res = await (await import("./home.js")).homeControl({ op: r.act.op, device: r.act.device, value: r.act.value });
+        } catch (e) { res = { error: e.message }; }
+        dlog("zamanli_cihaz", { text: r.text, sonuc: JSON.stringify(res).slice(0, 200) });
+        const msg = res?.error ? `Efendim, zamanlı komut çalışmadı: ${r.text}. ${res.error}` : `Efendim, zamanlı komut: ${r.text}, tamam.`;
+        $("reply").textContent = msg;
+        if (!busy && !live && !isNight()) { busy = true; ear?.pause(); state("speaking", "Zamanlı komut"); await speak(msg); busy = false; idleOrHold(); }
+      })();
+      continue;
+    }
     if (r.kind === "alarm" || r.kind === "timer") { if (live) live.end(null); go("home", { auto: true }); ringAlarm(r.text, initAudio()); continue; }
     if (busy) continue;
     busy = true; ear?.pause();
