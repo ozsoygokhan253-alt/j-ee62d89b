@@ -160,6 +160,10 @@ export class LiveSession {
           "\n\nŞu an canlı sesli görüşmedesin: cevaplarını kısa tut, sahibin sözünü keserse hemen sus." }] },
         tools: TOOLS,
         inputAudioTranscription: {}, outputAudioTranscription: {},
+        realtimeInputConfig: { automaticActivityDetection: {
+          startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
+          endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
+          prefixPaddingMs: 200, silenceDurationMs: 1500 } },
       } }));
       ws.onmessage = async (ev) => {
         const m = JSON.parse(typeof ev.data === "string" ? ev.data : await ev.data.text());
@@ -190,7 +194,8 @@ export class LiveSession {
       const rms = Math.sqrt(sum / (v.length / 4));
       setLevel(rms / 6000);
       // Sahibi konuşuyorsa oturumu kapatma (yazıya çevirme geç geldiği için sese bakıyoruz)
-      if (rms > 700 && Date.now() - (this.lastVoiceArm || 0) > 500 && Date.now() - (this.lastEvent || this.t0 || 0) < 45000) { this.lastVoiceArm = Date.now(); this._armIdle(); }
+      this.floor = this.floor == null ? rms : rms < this.floor ? this.floor * 0.9 + rms * 0.1 : this.floor * 0.998 + rms * 0.002;
+      if (rms > Math.max(250, this.floor * 3) && Date.now() - (this.lastVoiceArm || 0) > 500 && Date.now() - (this.lastEvent || this.t0 || 0) < 45000) { this.lastVoiceArm = Date.now(); this._armIdle(); }
     }
     const msg = JSON.stringify({ realtimeInput: { audio: { data: b64(buf), mimeType: `audio/pcm;rate=${IN_RATE}` } } });
     if (this.ready && this.ws.readyState === 1) this.ws.send(msg);
@@ -201,6 +206,7 @@ export class LiveSession {
     if (m.serverContent || m.toolCall) this.lastEvent = Date.now();
     const sc = m.serverContent;
     if (m.toolCall) {
+      clearTimeout(this.idleTimer); this.toolBusy = true;
       this.cb.onState?.("thinking", "Bakıyorum…");
       const s = settings.get();
       const functionResponses = await Promise.all(m.toolCall.functionCalls.map(async (f) => {
@@ -211,16 +217,20 @@ export class LiveSession {
         }); } catch (e) { response = { error: e.message }; }
         return { id: f.id, name: f.name, response };
       }));
-      if (!this.closed) this.ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+      this.toolBusy = false;
+      if (!this.closed) { this.ws.send(JSON.stringify({ toolResponse: { functionResponses } })); this._armIdle(); }
     }
     if (!sc) return;
     if (sc.inputTranscription?.text) { this.inText += sc.inputTranscription.text; this.cb.onHeard?.(this.inText.trim()); this._armIdle(); }
     if (sc.outputTranscription?.text) { this.outText += sc.outputTranscription.text; this.cb.onSaid?.(this.outText.trim()); }
-    if (sc.interrupted) this._stopPlayback();
+    if (sc.interrupted) { this.turnDone = false; this._stopPlayback(); }
+    if (sc.modelTurn) this.turnDone = false;
     for (const p of sc.modelTurn?.parts || []) {
       if (p.inlineData?.data) this._play(unb64(p.inlineData.data), Number(/rate=(\d+)/.exec(p.inlineData.mimeType)?.[1] || OUT_RATE));
     }
     if (sc.turnComplete) {
+      this.turnDone = true;
+      if (!this.sources.length) this.cb.onSpoke?.();
       this._saveTurn();
       this._armIdle();
     }
@@ -239,19 +249,20 @@ export class LiveSession {
     setTimeout(() => setLevel(rms * 4), Math.max(0, (at - ctx.currentTime) * 1000));   // küre Jarvis'in sesine tepki versin
     this.nextTime = at + buf.duration;
     this.sources.push(src);
-    src.onended = () => { this.sources = this.sources.filter((x) => x !== src); if (!this.sources.length) { this.cb.onState?.("listening", "Dinliyorum…"); this._armIdle(); this.cb.onSpoke?.(); } };
+    src.onended = () => { this.sources = this.sources.filter((x) => x !== src); if (!this.sources.length) { this.cb.onState?.("listening", "Dinliyorum…"); this._armIdle(); if (this.turnDone) this.cb.onSpoke?.(); } };
     if (this.sources.length === 1) this.cb.onState?.("speaking", "Konuşuyorum");
     clearTimeout(this.idleTimer);
   }
 
   _stopPlayback() {
-    for (const s of this.sources) { try { s.stop(); } catch {} }
+    for (const s of this.sources) { s.onended = null; try { s.stop(); } catch {} }
     this.sources = []; this.nextTime = 0;
     this.cb.onState?.("listening", "Dinliyorum…");
   }
 
   _armIdle() {
     clearTimeout(this.idleTimer);
+    if (this.toolBusy) return;
     // Kalan ses süresi + bekleme; ses motoru askıda kalsa bile oturum sonsuza kadar açık kalmaz
     const left = Math.max(0, this.nextTime - ctx.currentTime) * 1000;
     this.idleTimer = setTimeout(() => this.end(null), left + IDLE_MS);

@@ -43,7 +43,7 @@ ui.showScreen = (id) => go(id);
 // iOS'ta mikrofon açılınca/yeniden açılınca diğer uygulamaların sesi (Spotify) durur ve
 // Spotify çalınca Jarvis'in sesi kesilir. Bu yüzden: önce Jarvis konuşur, oturum kapanır, sonra müzik başlar.
 let pendingPlay = null;
-let endAfter = false;
+let endAfter = false, goodbyeHeard = false;
 // Kısa bir teşekkür/veda cümlesi: cevaptan sonra dinlemeyi bırak
 function isGoodbye(t) {
   const s = String(t).toLocaleLowerCase("tr").replace(/[.,!?]/g, " ").trim();
@@ -152,7 +152,7 @@ async function handle(text, { follow = true } = {}) {
 async function startLive(text, { oneShot = false } = {}) {
   if (live || busy) return;
   if (settings.get().liveMode === false) { if (text) return handle(text); ear?.resume(true); return; }
-  busy = true; endAfter = false;
+  busy = true; endAfter = false; goodbyeHeard = false;
   ear?.pause();
   stopSpeaking();
   duck(true);
@@ -161,10 +161,10 @@ async function startLive(text, { oneShot = false } = {}) {
   caption(text ? `“${text}”` : "", "");
   live = new LiveSession({
     onState: (st, label) => state(st, label),
-    onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); if (isGoodbye(t)) endAfter = true; },
+    onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); goodbyeHeard = isGoodbye(t); },
     onSaid: (t) => { $("reply").textContent = t; caption(undefined, t); },
     onChanged: () => renderReminders(),
-    onSpoke: () => { if (pendingPlay || endAfter) live?.end(null); },
+    onSpoke: () => { if (pendingPlay || endAfter || goodbyeHeard) live?.end(null); },
     onEnd: async (err) => {
       live = null;
       if (err) { console.warn(err); setSys(`Live hatası:<br><small>${err.message}</small>`); }
@@ -207,7 +207,7 @@ async function startEar() {
       state("idle", "Uyandırma kelimesi yükleniyor…"); dlog("wake", { stage: "basladi" });
       const w = new WakeWord({ onWake: () => {
         if (alarmRinging()) { stopAlarm(); idleOrHold(); return; }
-        dlog("wake", { stage: "UYANDI" }); startLive(null);
+        startLive(null);
       } });
       await Promise.race([w.init(), new Promise((_, rej) => setTimeout(() => rej(new Error("model 30 sn'de yüklenmedi")), 30000))]);
       wakeObj = w; dlog("wake", { stage: "hazir" });

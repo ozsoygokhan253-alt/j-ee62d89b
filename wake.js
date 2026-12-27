@@ -29,19 +29,31 @@ export class WakeWord {
     onMicFrame((buf) => this._frame(buf));
   }
   _frame(buf) {
-    if (this.paused) return;
+    // Mikrofon bir süre kesildiyse (müzik) eski sesi unut; yoksa duraklatılmışken de dinlemeye devam et,
+    // böylece Jarvis susar susmaz "Jarvis" dendiğinde ısınma süresi gerekmez.
+    const now = Date.now();
+    if (now - (this.lastFrame || 0) > 1000) this.oww = new OWW(this.ort, this.sessions);
+    this.lastFrame = now;
     this.oww.push(new Int16Array(buf));
     this.oww.run().then((s) => {
-      if (s === null || this.paused) return;
+      if (s === null) return;
+      const t = Date.now();
+      if (this.paused || t < (this.ignoreUntil || 0)) { this.recent = []; return; }
       if (s > (this.peak || 0)) this.peak = s;
       if (s > 0.15) window.__dlog?.("skor", { s: +s.toFixed(3) });
-      if (s > this.th && Date.now() - this.last > 2000) { this.last = Date.now(); this.paused = true; this.onWake(); }
+      // Tek güçlü puan ya da 1 sn içinde art arda gelen zayıf puanlar
+      this.recent = (this.recent || []).filter((x) => t - x.t < 1000);
+      if (s > 0.15) this.recent.push({ t, s });
+      const sum = this.recent.reduce((a, x) => a + x.s, 0);
+      const hit = s > this.th || (this.recent.length >= 2 && sum >= 0.4);
+      if (hit && t - this.last > 2000) { this.last = t; this.recent = []; this.paused = true; window.__dlog?.("wake", { stage: "UYANDI", s: +s.toFixed(3), sum: +sum.toFixed(3) }); this.onWake(); }
     }).catch((e) => console.warn("wake", e));
   }
   pause() { this.paused = true; }
   resume() {
     if (!this.paused) return;
-    this.oww = new OWW(this.ort, this.sessions);   // eski sesten kalan izleri sil
+    this.ignoreUntil = Date.now() + 250;   // duraklarken biriken puanları sayma
+    this.recent = [];
     this.paused = false;
   }
 }
