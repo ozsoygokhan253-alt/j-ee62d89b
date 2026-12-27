@@ -4,7 +4,9 @@ import { pcCommand } from "./pc.js";
 const TV_ID = "43bb871c-d757-4d4a-a791-9c3700791a8b";
 const CLIENT_ID = "d18cf96e-c626-4433-bf51-ddbb10c5d1ed";
 const API = "https://api.smartthings.com";
-const APPS = { youtube: "111299001912", netflix: "11101200001", "prime video": "3201910019365", amazon: "3201910019365",
+const APPS = { youtube: ["111299001912", "9Ur5IzDKqV.TizenYouTube"], netflix: ["11101200001", "RN1MCdNq8t.Netflix"],
+  "prime video": ["evKhCgZelL.AmazonIgnitionLauncher2", "3201910019365"], "amazon prime": ["evKhCgZelL.AmazonIgnitionLauncher2", "3201910019365"],
+  prime: ["evKhCgZelL.AmazonIgnitionLauncher2", "3201910019365"], amazon: ["evKhCgZelL.AmazonIgnitionLauncher2", "3201910019365"],
   spotify: "3201606009684", "disney+": "3201901017640", disney: "3201901017640", "apple tv": "3201807016597", tabii: "3202203026841",
   exxen: "3202008021577", blutv: "3201703012079", tod: "3202110025305", twitch: "3202203026833" };
 const norm = (t) => String(t || "").toLocaleLowerCase("tr").trim();
@@ -74,10 +76,20 @@ export async function tvControl(op, value) {
       case "channel_down": await cmd("tvChannel", "channelDown"); return { tamam: "önceki kanal" };
       case "source": await cmd("samsungvd.mediaInputSource", "setInputSource", [v.toUpperCase().replace(/\s+/g, "")]); return { kaynak: v };
       case "app": {
-        const id = APPS[norm(v)] || Object.entries(APPS).find(([k]) => norm(v).includes(k))?.[1];
-        if (!id) return { error: `TV'de "${v}" uygulamasını tanımıyorum`, bilinenler: Object.keys(APPS).join(", ") };
-        const r = await cmd("custom.launchapp", "launchApp", [id, v]);
-        const s = r?.results?.[0]?.status; return s === "ACCEPTED" || s === "COMPLETED" ? { acildi: v } : { sonuc: JSON.stringify(r).slice(0, 150) };
+        const ids = [APPS[norm(v)] || Object.entries(APPS).find(([k]) => norm(v).includes(k))?.[1]].flat().filter(Boolean);
+        if (!ids.length) return { error: `TV'de "${v}" uygulamasını tanımıyorum`, bilinenler: Object.keys(APPS).join(", ") };
+        if (!(await status()).acik) { await cmd("switch", "on"); for (let i = 0; i < 8 && !(await status()).acik; i++) await wait(1500); await wait(2500); }
+        let last, accepted = false;
+        for (const id of ids) {
+          last = await cmd("custom.launchapp", "launchApp", [id, v]);
+          const st8 = last?.results?.[0]?.status;
+          if (st8 !== "ACCEPTED" && st8 !== "COMPLETED") continue;
+          accepted = true;
+          await wait(4000);
+          if (String((await status()).kanal || "").includes(id)) return { acildi: v };   // gerçekten açıldı
+        }
+        if (accepted) return { acildi: v, not: "Komut kabul edildi" };
+        return { sonuc: JSON.stringify(last).slice(0, 150) };
       }
       case "key": await cmd("samsungvd.remoteControl", "send", [v.toUpperCase(), "PRESS_AND_RELEASED"]); return { basildi: v };
       default: return { error: "Bilinmeyen TV işlemi" };
