@@ -254,7 +254,7 @@ async function checkSchedule() {
     reminders.remove(r.id);
     renderReminders();
     dlog("zaman", { kind: r.kind, text: r.text, at: r.at });
-    if (r.kind === "alarm") { if (live) live.end(null); go("home", { auto: true }); ringAlarm(r.text, initAudio()); continue; }
+    if (r.kind === "alarm" || r.kind === "timer") { if (live) live.end(null); go("home", { auto: true }); ringAlarm(r.text, initAudio()); continue; }
     if (busy) continue;
     busy = true; ear?.pause();
     $("reply").textContent = `Hatırlatma: ${r.text}`;

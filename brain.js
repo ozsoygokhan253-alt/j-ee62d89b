@@ -105,6 +105,8 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { level: { type: "INTEGER", description: "0-100" } }, required: ["level"] } },
     { name: "todo", description: "Yapılacaklar / alışveriş listesini yönetir. 'Listeye süt ekle' → add; 'sütü aldım', 'şunu sil' → remove; 'listemde ne var' → list; 'listeyi temizle' → clear.",
       parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["add", "remove", "list", "clear"] }, items: { type: "ARRAY", items: { type: "STRING" }, description: "Eklenecek ya da silinecek maddeler" } }, required: ["action"] } },
+    { name: "start_timer", description: "Geri sayım zamanlayıcısı kurar ('10 dakikalık zamanlayıcı', 'çay için 5 dakika say'). Süre dolunca alarm çalar; ekranda geri sayım görünür.",
+      parameters: { type: "OBJECT", properties: { minutes: { type: "NUMBER" }, seconds: { type: "NUMBER" }, label: { type: "STRING", description: "örn. Çay" } } } },
     { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
       parameters: { type: "OBJECT", properties: { url: { type: "STRING" } }, required: ["url"] } },
     { name: "save_note", description: "Sahibi hakkında kalıcı bir notu hafızaya yazar.",
@@ -330,6 +332,13 @@ export async function runTool(name, args, key, model, onEvent) {
       if (args.action === "remove") { const r = (args.items || []).map((x) => todo.remove(x)); onEvent?.("changed"); return { silinen: r.filter(Boolean), bulunamayan: (args.items || []).filter((_, i) => !r[i]), liste: todo.all().map((x) => x.text) }; }
       if (args.action === "clear") { todo.clear(); onEvent?.("changed"); return { ok: true }; }
       return { liste: todo.all().map((x) => x.text) };
+    }
+    case "start_timer": {
+      const ms = ((+args.minutes || 0) * 60 + (+args.seconds || 0)) * 1000;
+      if (ms < 1000) return { error: "Süre yok" };
+      const at = new Date(Date.now() + ms).toISOString();
+      const id = reminders.add(at, args.label || "Zamanlayıcı", "timer"); onEvent?.("changed");
+      return { ok: true, id, bitis: new Date(at).toLocaleTimeString("tr-TR", { timeZone: "Europe/Istanbul" }) };
     }
     case "league_table": onEvent?.("search", "puan durumu"); return leagueTable(args.league);
     case "end_conversation": ui.endConversation?.(); return { ok: true, not: "Kısa bir veda cümlesi söyle (örn. 'Rica ederim efendim'), soru sorma." };

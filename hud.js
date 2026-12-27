@@ -43,7 +43,15 @@ export function renderReminders() {
     if (d.toDateString() === tom.toDateString()) return `Yarın ${hm}`;
     return d.toLocaleString("tr-TR", { weekday: "long", hour: "2-digit", minute: "2-digit" });
   };
-  $("reminders").querySelector(".body").innerHTML = list.map((r) => `<span class="when">${when(r.at)}</span> ${escapeHtml(r.text)}`).join("<br>");
+  // Zamanlayıcı: saniye saniye geri sayım
+  const left = (iso) => { const ms = Math.max(0, new Date(iso) - Date.now()), m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000); return `${m}:${String(s).padStart(2, "0")}`; };
+  $("reminders").querySelector(".body").innerHTML = list.map((r) => r.kind === "timer"
+    ? `<span class="when timer" data-at="${r.at}">⏱ ${left(r.at)}</span> ${escapeHtml(r.text)}`
+    : `<span class="when">${when(r.at)}</span> ${escapeHtml(r.text)}`).join("<br>");
+  clearInterval(window.__timerTick);
+  if (list.some((r) => r.kind === "timer")) window.__timerTick = setInterval(() => {
+    document.querySelectorAll(".when.timer").forEach((e) => { e.textContent = `⏱ ${left(e.dataset.at)}`; });
+  }, 1000);
 }
 
 export function setSys(text) {
