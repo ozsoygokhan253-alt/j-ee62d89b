@@ -51,7 +51,15 @@
     <form class="card" id="settingsForm">
       <h2>Ayarlar</h2>
       <label>Gemini API anahtarı <input name="geminiKey" type="password" autocomplete="off" required></label>
-      <label>Gemini modeli <input name="geminiModel" placeholder="otomatik"></label>
+      <label class="row"><input name="liveMode" type="checkbox"> Hızlı mod (Gemini Live, ~1 sn gecikme)</label>
+      <label>Hızlı mod modeli
+        <select name="liveModel">
+          <option value="gemini-4-live">gemini-4-live (önerilen)</option>
+          <option value="gemini-live-1">gemini-live-1 (en hızlı)</option>
+          <option value="gemini-3.8-live">gemini-3.8-live</option>
+        </select>
+      </label>
+      <label>Normal mod modeli <input name="geminiModel" placeholder="otomatik"></label>
       <label>Ses
         <select name="voiceMode">
           <option value="gemini">Gemini sesi (ücretsiz, doğal)</option>

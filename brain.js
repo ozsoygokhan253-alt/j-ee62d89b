@@ -32,7 +32,7 @@ export async function listModels(key) {
   return cachedModels;
 }
 
-async function chooseModel(key) {
+export async function chooseModel(key) {
   const s = settings.get();
   if (s.geminiModel) return s.geminiModel;
   const models = await listModels(key);
@@ -41,7 +41,7 @@ async function chooseModel(key) {
   return pick;
 }
 
-function systemPrompt() {
+export function systemPrompt() {
   const now = new Date();
   const fmt = new Intl.DateTimeFormat("tr-TR", { dateStyle: "full", timeStyle: "short", timeZone: "Europe/Istanbul" });
   const s = settings.get();
@@ -69,7 +69,7 @@ Kurulu hatırlatmalar:
 ${r}`;
 }
 
-const TOOLS = [{
+export const TOOLS = [{
   functionDeclarations: [
     { name: "web_search", description: "Güncel haber ve genel bilgi arar (Google Haberler başlıkları + Vikipedi özeti). Hava için get_weather, maçlar için football kullan.",
       parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Kısa arama sorgusu" } }, required: ["query"] } },
@@ -156,7 +156,7 @@ async function readPage(url) {
   return r.ok ? { text: (await r.text()).slice(0, 6000) } : { error: `Sayfa okunamadı (${r.status})` };
 }
 
-async function runTool(name, args, key, model, onEvent) {
+export async function runTool(name, args, key, model, onEvent) {
   switch (name) {
     case "web_search": onEvent?.("search", args.query); return webSearch(args.query, key, model);
     case "get_weather": onEvent?.("search", "hava durumu"); return getWeather(args.city, args.days);

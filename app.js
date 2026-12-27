@@ -3,11 +3,13 @@ import { ask, currentModel } from "./brain.js";
 import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
 import { Ear, supported as earSupported } from "./listen.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
+import { LiveSession, initAudio } from "./live.js";
 
 const $ = (id) => document.getElementById(id);
 const orb = $("orb");
 let busy = false;
 let ear = null;
+let live = null;
 
 function state(s, label) {
   orb.dataset.state = s;
@@ -50,15 +52,49 @@ async function handle(text, { follow = true } = {}) {
   else state("idle", "Hazır");
 }
 
+// Hızlı mod: Gemini Live (ses → ses). Bağlanamazsa eski yola (yazı → cevap → ses) düşer.
+async function startLive(text) {
+  if (live || busy) return;
+  if (settings.get().liveMode === false) { if (text) return handle(text); ear?.resume(true); return; }
+  busy = true;
+  ear?.pause();
+  stopSpeaking();
+  $("heard").textContent = text ? `“${text}”` : "";
+  $("reply").textContent = "";
+  live = new LiveSession({
+    onState: (st, label) => state(st, label),
+    onHeard: (t) => { $("heard").textContent = `“${t}”`; },
+    onSaid: (t) => { $("reply").textContent = t; },
+    onChanged: () => renderReminders(),
+    onEnd: (err) => {
+      live = null; busy = false;
+      if (err) { console.warn(err); setSys(`Live hatası:<br><small>${err.message}</small>`); }
+      state("idle", "“Jarvis” de");
+      ear?.resume(false);
+    },
+  });
+  try {
+    await live.start(text);
+  } catch (e) {
+    console.warn(e);
+    setSys(`Hızlı mod açılamadı, normal moda geçildi<br><small>${e.message}</small>`);
+    try { live?.end(null); } catch {}
+    live = null; busy = false;
+    if (text) handle(text); else { state("idle", "“Jarvis” de"); ear?.resume(false); }
+  }
+}
+
 function startEar() {
   if (!earSupported) { state("idle", "Bu tarayıcı ses tanımayı desteklemiyor · küreye dokun"); return; }
   ear = new Ear({
     onWake: (awake) => {
-      if (awake) { stopSpeaking(); state("listening", "Dinliyorum…"); $("heard").textContent = ""; }
-      else state("idle", "“Jarvis” de");
+      if (awake) {
+        if (settings.get().liveMode !== false) { ear.pause(); startLive(null); return; }
+        stopSpeaking(); state("listening", "Dinliyorum…"); $("heard").textContent = "";
+      } else state("idle", "“Jarvis” de");
     },
     onInterim: (t) => { $("heard").textContent = t; },
-    onCommand: (t) => handle(t),
+    onCommand: (t) => (settings.get().liveMode !== false ? startLive(t) : handle(t)),
     onError: (msg) => state("error", msg),
   });
   ear.start();
@@ -67,11 +103,11 @@ function startEar() {
 
 // Küreye dokununca: uyandırma kelimesi olmadan dinle.
 orb.addEventListener("click", () => {
-  if (!ear || busy) return;
-  stopSpeaking();
-  ear.pause();
-  state("listening", "Dinliyorum…");
-  ear.resume(true);
+  if (live) { live.end(null); return; }          // konuşurken dokunmak: kapat
+  if (busy) return;
+  if (settings.get().liveMode !== false) return startLive(null);
+  if (!ear) return;
+  stopSpeaking(); ear.pause(); state("listening", "Dinliyorum…"); ear.resume(true);
 });
 
 // --- Hatırlatmalar ve sabah özeti ---
@@ -93,7 +129,8 @@ async function checkSchedule() {
   if (s.morning && hm === s.morning && localStorage.getItem("jarvis.morningDone") !== today && !busy) {
     localStorage.setItem("jarvis.morningDone", today);
     ear?.pause();
-    await handle("Günaydın. Bana kısa bir sabah özeti ver: bugünün tarihi, şehrimin hava durumu ve bugünkü hatırlatmalarım. En fazla dört cümle.", { follow: false });
+    const prompt = "Günaydın. Bana kısa bir sabah özeti ver: bugünün tarihi, şehrimin hava durumu ve bugünkü hatırlatmalarım. En fazla dört cümle.";
+    if (settings.get().liveMode !== false) startLive(prompt); else await handle(prompt, { follow: false });
   }
 }
 
@@ -139,13 +176,14 @@ async function showModel() {
   if (!s.geminiKey) { setSys("Gemini anahtarı yok · ⚙ ayarlar"); return; }
   try {
     const m = await currentModel();
-    setSys(`Beyin: ${m}<br>Ses: ${s.voiceMode === "ipad" ? "iPad sesi" : "Gemini " + (s.geminiVoice || "Charon")}<br>Kulak: ${earSupported ? "Safari ses tanıma" : "yok"}`);
+    setSys(`Mod: ${s.liveMode === false ? "normal" : "hızlı (Gemini Live)"}<br>Beyin: ${m}<br>Ses: ${s.voiceMode === "ipad" ? "iPad sesi" : "Gemini " + (s.geminiVoice || "Charon")}<br>Kulak: ${earSupported ? "Safari ses tanıma" : "yok"}`);
   } catch (e) { setSys(`Gemini hatası:<br><small>${e.message}</small>`); }
 }
 
 // --- Başlat ---
 $("startBtn").addEventListener("click", async () => {
   unlock();
+  try { initAudio(); } catch (e) { console.warn(e); }
   $("start").classList.add("hidden");
   await keepAwake();
   if (!settings.get().geminiKey) { openSettings(); }

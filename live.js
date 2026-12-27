@@ -1,0 +1,196 @@
+// Gemini Live API: mikrofon sesi doğrudan modele akar, model doğrudan sesle cevap verir.
+// Ölçülen (ücretsiz anahtar): konuşma bitişinden ilk sese ~0,9 sn, araç çağrısı dahil ~0,7 sn.
+import { settings, history } from "./store.js";
+import { systemPrompt, TOOLS, runTool } from "./brain.js";
+
+const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+export const LIVE_MODELS = ["gemini-4-live", "gemini-live-1", "gemini-3.8-live"];
+const IDLE_MS = 8000;      // cevap bittikten sonra bu kadar sessizlikte oturumu kapat
+const IN_RATE = 16000;     // Live'a giden ses
+const OUT_RATE = 24000;    // Live'dan gelen ses
+
+let ctx = null;            // iOS'ta AudioContext ancak dokunuşla açılır: bir kere oluşturup saklıyoruz
+let workletReady = null;
+
+/** Başlat butonunda (dokunuşla) çağrılır. */
+export function initAudio() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === "suspended") ctx.resume();
+  if (!workletReady) workletReady = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+  return ctx;
+}
+
+// Mikrofon örneklerini 16 kHz'e indirip 16-bit PCM olarak ~40 ms'lik parçalarla gönderir.
+const WORKLET = `
+class Down extends AudioWorkletProcessor {
+  constructor(o) { super(); this.ratio = sampleRate / ${IN_RATE}; this.acc = 0; this.n = 0; this.pos = 0; this.buf = new Int16Array(640); this.i = 0; }
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (!ch) return true;
+    for (let k = 0; k < ch.length; k++) {
+      this.acc += ch[k]; this.n++; this.pos += 1;
+      if (this.pos >= this.ratio) {
+        this.pos -= this.ratio;
+        const v = Math.max(-1, Math.min(1, this.acc / this.n));
+        this.buf[this.i++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+        this.acc = 0; this.n = 0;
+        if (this.i === this.buf.length) { this.port.postMessage(this.buf.buffer.slice(0)); this.i = 0; }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("down-16k", Down);`;
+
+const b64 = (buf) => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+
+function recentContext() {
+  const h = history.get().slice(-12);
+  const lines = h.map((c) => `${c.role === "user" ? "Sahibi" : "Jarvis"}: ${(c.parts || []).map((p) => p.text || "").join(" ").trim()}`).filter((l) => !l.endsWith(": "));
+  return lines.length ? `\n\nSon konuşmalar (bağlam için):\n${lines.join("\n")}` : "";
+}
+
+export class LiveSession {
+  /** cb: { onState(s, label), onHeard(text), onSaid(text), onEnd(err) } */
+  constructor(cb) { this.cb = cb; this.closed = false; this.sources = []; this.nextTime = 0; this.inText = ""; this.outText = ""; this.pending = []; }
+
+  async start(initialText) {
+    const s = settings.get();
+    if (!s.geminiKey) throw new Error("Gemini anahtarı yok");
+    initAudio();
+    ctx.resume?.().catch(() => {});      // beklemiyoruz: dokunuş yoksa söz hiç dönmeyebilir
+    await workletReady;
+    this.cb.onState?.("listening", "Bağlanıyor…");
+
+    // Mikrofon: yankı engelleme açık (Jarvis kendi sesini duymasın)
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    this.src = ctx.createMediaStreamSource(this.stream);
+    this.node = new AudioWorkletNode(ctx, "down-16k");
+    this.node.port.onmessage = (e) => this._sendAudio(e.data);
+    this.src.connect(this.node);
+    this.mute = ctx.createGain(); this.mute.gain.value = 0;     // worklet çalışsın diye çıkışa bağlı ama sessiz
+    this.node.connect(this.mute).connect(ctx.destination);
+
+    this.initialText = initialText;
+    await this._connect(LIVE_MODELS.indexOf(s.liveModel) >= 0 ? LIVE_MODELS.indexOf(s.liveModel) : 0);
+  }
+
+  _connect(mi) {
+    const s = settings.get();
+    this.model = LIVE_MODELS[mi];
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`${WS}?key=${encodeURIComponent(s.geminiKey)}`);
+      this.ws = ws; this.ready = false;
+      ws.onopen = () => ws.send(JSON.stringify({ setup: {
+        model: `models/${this.model}`,
+        generationConfig: { responseModalities: ["AUDIO"],
+          speechConfig: { languageCode: "tr-TR", voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || "Charon" } } } },
+        systemInstruction: { parts: [{ text: systemPrompt() + recentContext() +
+          "\n\nŞu an canlı sesli görüşmedesin: cevaplarını kısa tut, sahibin sözünü keserse hemen sus." }] },
+        tools: TOOLS,
+        inputAudioTranscription: {}, outputAudioTranscription: {},
+      } }));
+      ws.onmessage = async (ev) => {
+        const m = JSON.parse(typeof ev.data === "string" ? ev.data : await ev.data.text());
+        if (m.setupComplete) {
+          this.ready = true; resolve();
+          this.cb.onState?.("listening", "Dinliyorum…");
+          if (this.initialText) ws.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: this.initialText }] }], turnComplete: true } }));
+          for (const p of this.pending.splice(0)) ws.send(p);  // bağlanırken söylenenler
+          this._armIdle();
+        }
+        this._message(m);
+      };
+      ws.onclose = (e) => {
+        if (!this.ready && !this.closed && mi + 1 < LIVE_MODELS.length && /model|not found|supported/i.test(e.reason)) {
+          return this._connect(mi + 1).then(resolve, reject);   // model yoksa sıradakini dene
+        }
+        if (!this.ready) reject(new Error(`Live bağlantısı kurulamadı (${e.code}) ${e.reason || ""}`.trim()));
+        this.end(this.closed ? null : (e.code === 1000 ? null : new Error(`Live kapandı (${e.code}) ${e.reason || ""}`.trim())));
+      };
+    });
+  }
+
+  _sendAudio(buf) {
+    if (this.closed) return;
+    const msg = JSON.stringify({ realtimeInput: { audio: { data: b64(buf), mimeType: `audio/pcm;rate=${IN_RATE}` } } });
+    if (this.ready && this.ws.readyState === 1) this.ws.send(msg);
+    else if (this.pending.length < 150) this.pending.push(msg);  // ~6 sn
+  }
+
+  async _message(m) {
+    const sc = m.serverContent;
+    if (m.toolCall) {
+      this.cb.onState?.("thinking", "Bakıyorum…");
+      const s = settings.get();
+      const functionResponses = await Promise.all(m.toolCall.functionCalls.map(async (f) => {
+        let response;
+        try { response = await runTool(f.name, f.args || {}, s.geminiKey, "gemini-3.1-flash-lite", (ev, arg) => {
+          if (ev === "search") this.cb.onState?.("thinking", `Bakıyorum: ${arg}`);
+          if (ev === "changed") this.cb.onChanged?.();
+        }); } catch (e) { response = { error: e.message }; }
+        return { id: f.id, name: f.name, response };
+      }));
+      if (!this.closed) this.ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+    }
+    if (!sc) return;
+    if (sc.inputTranscription?.text) { this.inText += sc.inputTranscription.text; this.cb.onHeard?.(this.inText.trim()); this._armIdle(); }
+    if (sc.outputTranscription?.text) { this.outText += sc.outputTranscription.text; this.cb.onSaid?.(this.outText.trim()); }
+    if (sc.interrupted) this._stopPlayback();
+    for (const p of sc.modelTurn?.parts || []) {
+      if (p.inlineData?.data) this._play(unb64(p.inlineData.data), Number(/rate=(\d+)/.exec(p.inlineData.mimeType)?.[1] || OUT_RATE));
+    }
+    if (sc.turnComplete) {
+      this._saveTurn();
+      this._armIdle();
+    }
+  }
+
+  _play(bytes, rate) {
+    const n = bytes.length >> 1, dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 0x8000;
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(ctx.destination);
+    const at = Math.max(ctx.currentTime + 0.02, this.nextTime);
+    src.start(at);
+    this.nextTime = at + buf.duration;
+    this.sources.push(src);
+    src.onended = () => { this.sources = this.sources.filter((x) => x !== src); if (!this.sources.length) { this.cb.onState?.("listening", "Dinliyorum…"); this._armIdle(); } };
+    if (this.sources.length === 1) this.cb.onState?.("speaking", "Konuşuyorum");
+    clearTimeout(this.idleTimer);
+  }
+
+  _stopPlayback() {
+    for (const s of this.sources) { try { s.stop(); } catch {} }
+    this.sources = []; this.nextTime = 0;
+    this.cb.onState?.("listening", "Dinliyorum…");
+  }
+
+  _armIdle() {
+    clearTimeout(this.idleTimer);
+    // Kalan ses süresi + bekleme; ses motoru askıda kalsa bile oturum sonsuza kadar açık kalmaz
+    const left = Math.max(0, this.nextTime - ctx.currentTime) * 1000;
+    this.idleTimer = setTimeout(() => this.end(null), left + IDLE_MS);
+  }
+
+  _saveTurn() {
+    const u = this.inText.trim() || this.initialText, a = this.outText.trim();
+    if (u || a) history.set([...history.get(), { role: "user", parts: [{ text: u || "(ses)" }] }, { role: "model", parts: [{ text: a }] }]);
+    this.inText = ""; this.outText = ""; this.initialText = null;
+  }
+
+  /** Oturumu kapatır, mikrofonu bırakır. */
+  end(err) {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.idleTimer);
+    this._saveTurn();
+    try { this.ws?.close(1000); } catch {}
+    try { this.src?.disconnect(); this.node?.disconnect(); this.mute?.disconnect(); } catch {}
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this._stopPlayback();
+    this.cb.onEnd?.(err);
+  }
+}
