@@ -56,6 +56,7 @@ async function loadSeed() {
 export async function pull() {
   const id = await memId(); if (!id) return false;
   if (await loadSeed()) return true;
+  if (Date.now() < failUntil) return false;   // bulut ulaşılamıyorsa her değişiklikte tekrar deneme
   try {
     const r = await fetch(`${API}/api/memory?id=${id}`, { cache: "no-store" });
     if (!r.ok) return false;
@@ -73,9 +74,10 @@ export async function pull() {
       return true;
     }
     if (local > remote.stamp) push();
-  } catch (e) { console.warn("hafıza indirilemedi", e); }
+  } catch (e) { if (!failUntil) console.warn("hafıza indirilemedi", e); failUntil = Date.now() + 30 * 60000; }
   return false;
 }
+let failUntil = 0;
 
 export async function push() {
   const id = await memId(); if (!id) return;
