@@ -5,7 +5,9 @@ import { Ear, supported as earSupported } from "./listen.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
 import { LiveSession, initAudio } from "./live.js";
 import { pull as pullMemory } from "./sync.js";
-import { initScreens, go, radio, ringAlarm, stopAlarm, alarmRinging, isNight, currentScreen } from "./screens.js";
+import { initScreens, go, ringAlarm, stopAlarm, alarmRinging, isNight, currentScreen, refreshMusic, nowPlayingCache } from "./screens.js";
+import * as spotify from "./spotify.js";
+import { initOrb, setOrbState } from "./orb.js";
 
 const $ = (id) => document.getElementById(id);
 const orb = $("orb");
@@ -24,6 +26,7 @@ function caption(heard, reply) {
 }
 function state(s, label) {
   orb.dataset.state = s;
+  setOrbState(s);
   $("mini").dataset.state = s;
   if (label !== undefined) $("status").textContent = label;
   if (s !== "idle") wakeScreen();
@@ -34,13 +37,19 @@ function state(s, label) {
 
 // Jarvis'in araçlarının arayüze dokunduğu yerler
 ui.showScreen = (id) => go(id);
-ui.playRadio = async (name) => {
-  const st = await radio.find(name).catch(() => null);
-  if (!st) return null;
-  go("radyo");
-  return (await radio.play(st)) ? st.name : null;
-};
-ui.stopRadio = () => radio.stop();
+ui.playMusic = async (q, type) => { const r = await spotify.playSearch(q, type); resumeAfter = false; go("muzik"); setTimeout(refreshMusic, 1200); return r; };
+ui.musicControl = async (a) => { await spotify.control(a); if (a === "pause") resumeAfter = false; if (a === "resume") resumeAfter = false; setTimeout(refreshMusic, 800); };
+ui.nowPlaying = async () => { const n = await spotify.nowPlaying(); return n.title ? { calan: n.title, sanatci: n.artist, caliyor_mu: n.playing } : { calan: null }; };
+
+// Jarvis dinlerken/konuşurken Spotify'ı duraklat, bitince devam ettir
+let resumeAfter = false;
+async function duck(on) {
+  if (!spotify.connected()) return;
+  try {
+    if (on) { if (nowPlayingCache()?.playing) { await spotify.control("pause"); resumeAfter = true; } }
+    else if (resumeAfter) { resumeAfter = false; await spotify.control("resume"); }
+  } catch (e) { console.warn("spotify duck", e); }
+}
 
 // Gece karartmasını konuşma sırasında geçici olarak kaldır.
 let awakeTimer;
@@ -57,7 +66,7 @@ async function handle(text, { follow = true } = {}) {
   $("heard").textContent = `“${text}”`;
   $("reply").textContent = "";
   caption(`“${text}”`, "");
-  radio.duck(true);
+  duck(true);
   state("thinking", "Düşünüyorum");
   let answer;
   try {
@@ -74,7 +83,7 @@ async function handle(text, { follow = true } = {}) {
   caption(undefined, answer);
   state("speaking", "Konuşuyorum");
   await speak(answer);
-  radio.duck(false);
+  duck(false);
   if (voiceError()) setSys(`Ses: Gemini sesi çalışmadı, iPad sesi kullanıldı<br><small>${voiceError()}</small>`);
   busy = false;
   if (ear) { state("listening", "Dinliyorum…"); ear.resume(follow); }
@@ -88,7 +97,7 @@ async function startLive(text) {
   busy = true;
   ear?.pause();
   stopSpeaking();
-  radio.duck(true);
+  duck(true);
   $("heard").textContent = text ? `“${text}”` : "";
   $("reply").textContent = "";
   caption(text ? `“${text}”` : "", "");
@@ -98,7 +107,7 @@ async function startLive(text) {
     onSaid: (t) => { $("reply").textContent = t; caption(undefined, t); },
     onChanged: () => renderReminders(),
     onEnd: (err) => {
-      live = null; busy = false; radio.duck(false);
+      live = null; busy = false; duck(false);
       if (err) { console.warn(err); setSys(`Live hatası:<br><small>${err.message}</small>`); }
       state("idle", "“Jarvis” de");
       ear?.resume(false);
@@ -110,7 +119,7 @@ async function startLive(text) {
     console.warn(e);
     setSys(`Hızlı mod açılamadı, normal moda geçildi<br><small>${e.message}</small>`);
     try { live?.end(null); } catch {}
-    live = null; busy = false; radio.duck(false);
+    live = null; busy = false; duck(false);
     if (text) handle(text); else { state("idle", "“Jarvis” de"); ear?.resume(false); }
   }
 }
@@ -222,7 +231,9 @@ async function showModel() {
 // --- Başlat ---
 // QR ile anahtar aktarımı: ...netlify.app/#k=ANAHTAR (# sonrası sunucuya gitmez), kaydedip adresten sil
 if (location.hash.startsWith("#k=")) {
-  const k = decodeURIComponent(location.hash.slice(3)).trim();
+  const hp = new URLSearchParams(location.hash.slice(1));
+  const k = (hp.get("k") || "").trim();
+  if (hp.get("s")) spotify.setRefreshToken(hp.get("s"));
   if (k.length > 20) settings.set({ ...settings.get(), geminiKey: k });
   window.history.replaceState(null, "", location.pathname);
 }
@@ -230,8 +241,6 @@ if (location.hash.startsWith("#k=")) {
 $("startBtn").addEventListener("click", async () => {
   unlock();
   try { initAudio(); } catch (e) { console.warn(e); }
-  // iOS: radyo çalarının ilk dokunuşla açılması gerekir
-  try { const a = $("radioEl"); a.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; await a.play().catch(() => {}); a.pause(); a.removeAttribute("src"); } catch {}
   $("start").classList.add("hidden");
   await keepAwake();
   if (!settings.get().geminiKey) { openSettings(); }
@@ -239,6 +248,8 @@ $("startBtn").addEventListener("click", async () => {
 });
 
 initScreens();
+initOrb($("orbCanvas"));
+spotify.handleRedirect().then((ok) => { if (ok) { setSys("Spotify bağlandı"); go("muzik"); refreshMusic(); } }).catch((e) => setSys(`Spotify: ${e.message}`));
 window.addEventListener("jarvis-reminders", renderReminders);
 tickClock(); setInterval(tickClock, 10000);
 refreshWeather(); setInterval(refreshWeather, 15 * 60000);
@@ -271,6 +282,8 @@ $("scanKey").addEventListener("click", async () => {
       cx.drawImage(video, 0, 0);
       const r = window.jsQR?.(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
       if (r?.data) {
+        const sp = r.data.match(/[#&]s=([^&\s]+)/);
+        if (sp) spotify.setRefreshToken(decodeURIComponent(sp[1]));   // Spotify bağlantısı da aktarılır
         const m = r.data.match(/#k=([^&\s]+)/);
         const k = (m ? decodeURIComponent(m[1]) : r.data).replace(/\s+/g, "");
         if (k.length > 20) {

@@ -11,41 +11,38 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-180.png">
   <title>Jarvis</title>
+  <link rel="preload" href="fonts/saira-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="deck"><div id="track">
   <section class="screen" id="s-home">
   <main id="hud">
-    <section id="top">
+    <header id="top">
       <div id="clock">--:--</div>
       <div id="date"></div>
-    </section>
-
-    <section id="center">
-      <div id="orb" data-state="off">
-        <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
-        <div class="core"></div>
-      </div>
+    </header>
+    <div id="center">
+      <div id="orb" data-state="off"><canvas id="orbCanvas"></canvas></div>
       <div id="status">Başlatmak için dokun</div>
       <div id="heard"></div>
       <div id="reply"></div>
-    </section>
-
-    <section id="panels">
-      <div class="panel" id="weather"><h3>Hava</h3><div class="body">—</div></div>
-      <div class="panel" id="reminders"><h3>Hatırlatmalar</h3><div class="body">Yok</div></div>
-      <div class="panel" id="sys"><h3>Sistem</h3><div class="body">—</div></div>
-    </section>
+    </div>
+    <footer id="panels">
+      <div id="weather"><div class="body"></div></div>
+      <div id="reminders"><div class="body"></div></div>
+      <div id="music-mini"></div>
+      <div id="sys"><div class="body"></div></div>
+    </footer>
   </main>
   </section>
 
-  <section class="screen" id="s-futbol"><header class="sh"><h1>Futbol</h1></header><div class="content two"><p class="muted">Yükleniyor…</p></div></section>
+  <section class="screen" id="s-futbol"><header class="sh"><h1>Futbol</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
   <section class="screen" id="s-haber"><header class="sh"><h1>Haberler</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
   <section class="screen" id="s-hava"><header class="sh"><h1>Hava</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
   <section class="screen" id="s-piyasa"><header class="sh"><h1>Piyasa</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
   <section class="screen" id="s-hafiza"><header class="sh"><h1>Hafıza ve ajanda</h1></header><div class="content two"></div></section>
-  <section class="screen" id="s-radyo"><header class="sh"><h1>Radyo</h1></header><div class="content"><p class="muted">Yükleniyor…</p></div></section>
+  <section class="screen" id="s-muzik"><header class="sh"><h1>Müzik</h1></header><div class="content"></div></section>
   <section class="screen" id="s-foto"><div class="ph"></div><div class="ph"></div><div id="fotoClock"></div></section>
   <section class="screen" id="s-gece"><div id="nightClock">--:--</div><div id="nightAlarm"></div></section>
   </div></div>
@@ -53,7 +50,6 @@
   <nav id="dots"></nav>
   <button id="mini" data-state="off" aria-label="Jarvis"><i></i></button>
   <div id="caption"><div class="h"></div><div class="r"></div></div>
-  <audio id="radioEl" playsinline preload="none"></audio>
 
   <div id="alarm" class="overlay hidden">
     <div class="alarmbox"><div id="alarmTime">--:--</div><div id="alarmLabel">Alarm</div><button id="alarmStop">Durdur</button></div>

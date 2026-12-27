@@ -2,6 +2,7 @@
 // Ölçülen (ücretsiz anahtar): konuşma bitişinden ilk sese ~0,9 sn, araç çağrısı dahil ~0,7 sn.
 import { settings, history, archive } from "./store.js";
 import { systemPrompt, TOOLS, runTool } from "./brain.js";
+import { setLevel } from "./orb.js";
 
 const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 export const LIVE_MODELS = ["gemini-4-live", "gemini-live-1", "gemini-3.8-live"];
@@ -114,6 +115,11 @@ export class LiveSession {
 
   _sendAudio(buf) {
     if (this.closed) return;
+    if (!this.sources.length) {   // dinlerken küre mikrofona tepki versin
+      const v = new Int16Array(buf); let sum = 0;
+      for (let i = 0; i < v.length; i += 4) sum += v[i] * v[i];
+      setLevel(Math.sqrt(sum / (v.length / 4)) / 6000);
+    }
     const msg = JSON.stringify({ realtimeInput: { audio: { data: b64(buf), mimeType: `audio/pcm;rate=${IN_RATE}` } } });
     if (this.ready && this.ws.readyState === 1) this.ws.send(msg);
     else if (this.pending.length < 150) this.pending.push(msg);  // ~6 sn
@@ -150,11 +156,14 @@ export class LiveSession {
   _play(bytes, rate) {
     const n = bytes.length >> 1, dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 0x8000;
+    let sum = 0;
+    for (let i = 0; i < n; i++) { ch[i] = dv.getInt16(i * 2, true) / 0x8000; sum += ch[i] * ch[i]; }
+    const rms = Math.sqrt(sum / n);
     const src = ctx.createBufferSource();
     src.buffer = buf; src.connect(ctx.destination);
     const at = Math.max(ctx.currentTime + 0.02, this.nextTime);
     src.start(at);
+    setTimeout(() => setLevel(rms * 4), Math.max(0, (at - ctx.currentTime) * 1000));   // küre Jarvis'in sesine tepki versin
     this.nextTime = at + buf.duration;
     this.sources.push(src);
     src.onended = () => { this.sources = this.sources.filter((x) => x !== src); if (!this.sources.length) { this.cb.onState?.("listening", "Dinliyorum…"); this._armIdle(); } };

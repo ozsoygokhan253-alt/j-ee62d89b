@@ -64,9 +64,9 @@ Araçlar:
 - Hafızan kalıcı. "Hatırla" denince, ya da sahibin hakkında kalıcı bir bilgi öğrenince (adı, işi, projeleri, tuttuğu takım, sevdiği/sevmediği şeyler, önemli tarihler) sormadan save_note ile kaydet. Aynı bilgiyi iki kez kaydetme.
 - "Geçen gün ne konuşmuştuk", "daha önce söylemiştim" gibi eski konuşmalar sorulursa ya da cevabı hatırlamıyorsan search_memory ile arşivde ara.
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
-- Ekranında sayfalar var: home (ana), futbol, haber, hava, piyasa (döviz/altın/kripto), hafiza (notlar ve alarmlar), radyo, foto (fotoğraf çerçevesi), gece (gece saati). "Göster", "aç", "ekranı" denince ya da konuyla ilgili bir şey sorulunca (ör. hava detayı, puan durumu, dolar) show_screen ile ilgili sayfayı aç ve kısaca anlat. "Ana ekrana dön" denince show_screen home.
+- Ekranında sayfalar var: home (ana), futbol, haber, hava, piyasa (döviz/altın/kripto), hafiza (notlar ve alarmlar), muzik (Spotify), foto (fotoğraf çerçevesi), gece (gece saati). "Göster", "aç", "ekranı" denince ya da konuyla ilgili bir şey sorulunca (ör. hava detayı, puan durumu, dolar) show_screen ile ilgili sayfayı aç ve kısaca anlat. "Ana ekrana dön" denince show_screen home.
 - "Beni uyandır", "alarm kur" denince set_alarm kullan (çalar, durdurulana kadar öter). "Hatırlat" denince set_reminder (bir kez söyler).
-- "Radyo aç", "Kral FM aç", "müzik aç" denince play_radio; "kapat/durdur" denince stop_radio. Belirli istasyon söylenmezse popüler bir Türk istasyonu seç (ör. Power FM, Kral FM, Radyo Fenomen).
+- Müzik Spotify'dan çalar. "Tarkan aç", "şu şarkıyı çal", "rock listesi aç" denince play_music (sanatçı için type=artist, liste için playlist, albüm için album, şarkı için track). "Durdur/devam/sıradaki/önceki" için music_control. "Ne çalıyor" için now_playing. Belirli bir şey söylenmezse sahibinin zevkine uygun bir çalma listesi ara (ör. "Türkçe pop").
 - Mesaj gönderme, satın alma gibi şeyleri yapamazsın; dürüstçe söyle.
 
 Kalıcı notların:
@@ -97,14 +97,16 @@ export const TOOLS = [{
         time: { type: "STRING", description: "ISO 8601, örn. 2026-12-28T09:00:00+03:00" },
         text: { type: "STRING", description: "Hatırlatılacak şey" } }, required: ["time", "text"] } },
     { name: "show_screen", description: "Ekranda bir sayfayı animasyonla açar.",
-      parameters: { type: "OBJECT", properties: { screen: { type: "STRING", enum: ["home", "futbol", "haber", "hava", "piyasa", "hafiza", "radyo", "foto", "gece"] } }, required: ["screen"] } },
+      parameters: { type: "OBJECT", properties: { screen: { type: "STRING", enum: ["home", "futbol", "haber", "hava", "piyasa", "hafiza", "muzik", "foto", "gece"] } }, required: ["screen"] } },
     { name: "set_alarm", description: "Belirli bir zamanda çalan, durdurulana kadar öten alarm kurar.",
       parameters: { type: "OBJECT", properties: {
         time: { type: "STRING", description: "ISO 8601, Türkiye saati, örn. 2026-12-28T07:00:00+03:00" },
         label: { type: "STRING", description: "Alarm adı, örn. Uyanma" } }, required: ["time"] } },
-    { name: "play_radio", description: "İnternet radyosu çalar.",
-      parameters: { type: "OBJECT", properties: { station: { type: "STRING", description: "İstasyon adı, örn. Kral FM, Power FM, Radyo Spor, TRT FM" } }, required: ["station"] } },
-    { name: "stop_radio", description: "Çalan radyoyu durdurur.", parameters: { type: "OBJECT", properties: {} } },
+    { name: "play_music", description: "Spotify'da arar ve çalar.",
+      parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] } }, required: ["query"] } },
+    { name: "music_control", description: "Spotify çalmayı yönetir.",
+      parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["pause", "resume", "next", "previous"] } }, required: ["action"] } },
+    { name: "now_playing", description: "Spotify'da şu an ne çaldığını söyler.", parameters: { type: "OBJECT", properties: {} } },
     { name: "delete_reminder", description: "ID'si verilen hatırlatmayı siler.",
       parameters: { type: "OBJECT", properties: { id: { type: "STRING" } }, required: ["id"] } },
   ],
@@ -195,12 +197,13 @@ export async function runTool(name, args, key, model, onEvent) {
       const id = reminders.add(t.toISOString(), args.label || "Alarm", "alarm"); onEvent?.("changed");
       return { ok: true, id, kurulan: t.toLocaleString("tr-TR") };
     }
-    case "play_radio": {
-      if (!ui.playRadio) return { error: "Radyo hazır değil" };
-      const r = await ui.playRadio(args.station);
-      return r ? { ok: true, caliyor: r } : { error: "İstasyon bulunamadı ya da çalınamadı" };
+    case "play_music": {
+      if (!ui.playMusic) return { error: "Müzik hazır değil" };
+      try { const r = await ui.playMusic(args.query, args.type || "track"); return r ? { ok: true, caliyor: r } : { error: "Spotify'da bulunamadı" }; }
+      catch (e) { return { error: e.message }; }
     }
-    case "stop_radio": ui.stopRadio?.(); return { ok: true };
+    case "music_control": try { await ui.musicControl(args.action); return { ok: true }; } catch (e) { return { error: e.message }; }
+    case "now_playing": try { return await ui.nowPlaying(); } catch (e) { return { error: e.message }; }
     case "delete_reminder": reminders.remove(args.id); onEvent?.("changed"); return { ok: true };
     default: return { error: "bilinmeyen araç" };
   }

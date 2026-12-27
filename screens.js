@@ -1,80 +1,67 @@
-// Ekranlar: ana HUD + futbol, haber, hava, piyasa, hafıza, fotoğraf, radyo, gece saati.
-// Ekranlar arasında kaydırarak ya da Jarvis'e söyleyerek (show_screen aracı) animasyonlu geçiş yapılır.
+// Ekranlar: ana HUD + futbol, haber, hava, piyasa, hafıza, müzik (Spotify), fotoğraf çerçevesi, gece saati.
+// Kaydırarak ya da Jarvis'e söyleyerek (show_screen) geçilir; geçişte tek bir "tarama" animasyonu oynar.
 import { settings, notes, reminders } from "./store.js";
+import * as spotify from "./spotify.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const getJSON = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); };
 const jina = (u) => fetch(`https://r.jina.ai/${u}`, { headers: { Accept: "text/plain" } }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))));
+const tl = (v, d = 2) => v.toLocaleString("tr-TR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtDay = (d, o) => d.toLocaleString("tr-TR", o);
 
 export const SCREENS = [
-  { id: "home", title: "Jarvis" },
-  { id: "futbol", title: "Futbol" },
-  { id: "haber", title: "Haberler" },
-  { id: "hava", title: "Hava" },
-  { id: "piyasa", title: "Piyasa" },
-  { id: "hafiza", title: "Hafıza" },
-  { id: "radyo", title: "Radyo" },
-  { id: "foto", title: "Çerçeve" },
-  { id: "gece", title: "Gece" },
+  { id: "home", title: "Jarvis" }, { id: "futbol", title: "Futbol" }, { id: "haber", title: "Haberler" },
+  { id: "hava", title: "Hava" }, { id: "piyasa", title: "Piyasa" }, { id: "hafiza", title: "Hafıza" },
+  { id: "muzik", title: "Müzik" }, { id: "foto", title: "Çerçeve" }, { id: "gece", title: "Gece" },
 ];
-const loaders = {};          // id -> async yenileyici
-const lastLoad = {};
-let current = 0;
-let idleTimer = null;
+const loaders = {}, lastLoad = {};
+let current = 0, idleTimer = null;
 
 // ───────── Geçişler ─────────
-export function currentScreen() { return SCREENS[current].id; }
+export const currentScreen = () => SCREENS[current].id;
 
 export function go(idOrIndex, { auto = false } = {}) {
   const i = typeof idOrIndex === "number" ? idOrIndex : SCREENS.findIndex((s) => s.id === idOrIndex);
   if (i < 0 || i >= SCREENS.length) return false;
   const prev = current;
   current = i;
-  const track = $("track");
-  track.style.transform = `translate3d(${-i * 100}vw,0,0)`;
+  $("deck").scrollLeft = 0; $("deck").scrollTop = 0;
+  $("track").style.transform = `translate3d(${-i * 100}vw,0,0)`;
   document.querySelectorAll(".screen").forEach((el, k) => {
     el.classList.toggle("active", k === i);
     if (k === i && prev !== i) { el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter"); }
   });
   document.querySelectorAll("#dots i").forEach((d, k) => d.classList.toggle("on", k === i));
   document.body.dataset.screen = SCREENS[i].id;
-  const L = loaders[SCREENS[i].id];
-  if (L && Date.now() - (lastLoad[SCREENS[i].id] || 0) > 5 * 60000) { lastLoad[SCREENS[i].id] = Date.now(); L().catch((e) => console.warn(SCREENS[i].id, e)); }
+  const id = SCREENS[i].id, L = loaders[id];
+  if (L && Date.now() - (lastLoad[id] || 0) > (id === "muzik" ? 0 : 5 * 60000)) { lastLoad[id] = Date.now(); L().catch((e) => console.warn(id, e)); }
   if (!auto) armIdle();
   return true;
 }
 
-// Bir süre dokunulmazsa ana ekrana (gece ise gece saatine) dön. Fotoğraf, radyo ve gece ekranları kalıcı.
+// Dokunulmazsa ana ekrana (gece ise gece saatine) dön. Çerçeve, müzik ve gece ekranları kalıcı.
 export function armIdle() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    const id = currentScreen();
-    if (["foto", "gece", "radyo"].includes(id)) return;
+    if (["foto", "gece", "muzik"].includes(currentScreen())) return;
     go(isNight() ? "gece" : "home", { auto: true });
   }, 3 * 60000);
 }
-
-export function isNight() {
-  const h = new Date().getHours(), s = settings.get();
-  return !!s.nightDim && (h >= 23 || h < 7);
-}
+export function isNight() { const h = new Date().getHours(); return !!settings.get().nightDim && (h >= 23 || h < 7); }
 
 function buildDeck() {
   const dots = $("dots");
   dots.innerHTML = SCREENS.map((s) => `<i title="${s.title}"></i>`).join("");
   dots.querySelectorAll("i").forEach((d, k) => d.addEventListener("click", () => go(k)));
-  // Kaydırma
   const deck = $("deck");
-  let x0 = null, y0 = null, t0 = 0;
+  let x0 = null, y0 = 0, t0 = 0;
   deck.addEventListener("touchstart", (e) => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); }, { passive: true });
   deck.addEventListener("touchend", (e) => {
     if (x0 == null) return;
-    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
-    x0 = null;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
     if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - t0 < 800) go(Math.max(0, Math.min(SCREENS.length - 1, current + (dx < 0 ? 1 : -1))));
   }, { passive: true });
-  // Masaüstü testi için ok tuşları
   window.addEventListener("keydown", (e) => {
     if (e.target.closest?.("input,select,textarea")) return;
     if (e.key === "ArrowRight") go(Math.min(SCREENS.length - 1, current + 1));
@@ -83,16 +70,30 @@ function buildDeck() {
   document.addEventListener("pointerdown", armIdle, { passive: true });
 }
 
-// ───────── Futbol (TheSportsDB, ücretsiz anahtar "123") ─────────
+// ───────── Çizgi ikonlar (hava) ─────────
+const SV = (b) => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${b}</svg>`;
+const CLOUD = '<path d="M14 34h21a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0 0 13z"/>';
+export function wxIcon(c) {
+  if (c === 0) return SV('<circle cx="24" cy="24" r="8"/>' + [0, 45, 90, 135, 180, 225, 270, 315].map((a) => { const r = (a * Math.PI) / 180; return `<path d="M${24 + Math.cos(r) * 13} ${24 + Math.sin(r) * 13}L${24 + Math.cos(r) * 17} ${24 + Math.sin(r) * 17}"/>`; }).join(""));
+  if (c <= 2) return SV('<circle cx="17" cy="17" r="6"/><path d="M17 6v2M6 17h2M9.2 9.2l1.4 1.4M24.8 9.2l-1.4 1.4"/><path d="M18 38h17a7 7 0 0 0 0-14 9.5 9.5 0 0 0-17 3 5.5 5.5 0 0 0 0 11z"/>');
+  if (c === 3) return SV(CLOUD);
+  if (c <= 48) return SV('<path d="M8 20h32M5 27h38M10 34h28"/>');
+  if (c <= 67 || (c >= 80 && c <= 82)) return SV('<path d="M14 28h21a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0 0 13z"/><path d="M16 34l-2 6M24 34l-2 6M32 34l-2 6"/>');
+  if (c <= 77 || c === 85 || c === 86) return SV('<path d="M14 28h21a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0 0 13z"/><path d="M16 36v4M14 38h4M26 36v4M24 38h4"/>');
+  return SV('<path d="M14 28h21a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0 0 13z"/><path d="M25 30l-4 7h6l-4 7"/>');
+}
+const WMO_TXT = { 0: "Açık", 1: "Az bulutlu", 2: "Parçalı bulutlu", 3: "Kapalı", 45: "Sisli", 48: "Sisli", 51: "Çisenti", 53: "Çisenti", 55: "Çisenti", 61: "Hafif yağmurlu", 63: "Yağmurlu", 65: "Kuvvetli yağmur", 71: "Hafif karlı", 73: "Karlı", 75: "Yoğun kar", 80: "Sağanak", 81: "Sağanak", 82: "Şiddetli sağanak", 95: "Gök gürültülü" };
+
+// ───────── Futbol ─────────
 const TSDB = "https://www.thesportsdb.com/api/v1/json/123";
 let teamCache = null;
-const matchTime = (e) => new Date(e.strTimestamp ? (e.strTimestamp.endsWith("Z") || /[+-]\d\d:?\d\d$/.test(e.strTimestamp) ? e.strTimestamp : e.strTimestamp + "Z") : `${e.dateEvent}T${e.strTime || "00:00:00"}Z`);
+const matchTime = (e) => { const s = e.strTimestamp; if (s) return new Date(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + "Z"); return new Date(`${e.dateEvent}T${e.strTime || "00:00:00"}Z`); };
 loaders.futbol = async () => {
-  const el = $("s-futbol");
+  const el = $("s-futbol").querySelector(".content");
   const name = settings.get().team || "Galatasaray";
   if (!teamCache || teamCache.q !== name) {
     const t = (await getJSON(`${TSDB}/searchteams.php?t=${encodeURIComponent(name)}`)).teams?.find((x) => x.strSport === "Soccer");
-    if (!t) { el.querySelector(".content").innerHTML = `<p class="muted">“${esc(name)}” bulunamadı · ⚙ ayarlardan takımı yaz</p>`; return; }
+    if (!t) { el.innerHTML = `<p class="empty">“${esc(name)}” adında bir takım bulamadım. Ayarlardan takım adını değiştir.</p>`; return; }
     teamCache = { q: name, t };
   }
   const t = teamCache.t;
@@ -102,118 +103,156 @@ loaders.futbol = async () => {
     getJSON(`${TSDB}/lookupleague.php?id=${t.idLeague}`).then((j) => j.leagues?.[0]).catch(() => null),
   ]);
   const table = league?.strCurrentSeason ? await getJSON(`${TSDB}/lookuptable.php?l=${t.idLeague}&s=${league.strCurrentSeason}`).then((j) => j.table || []).catch(() => []) : [];
+  // Rakip arması için takım bilgisi
+  const nx = next[0];
+  let oppBadge = "";
+  if (nx) {
+    const oppId = nx.idHomeTeam === t.idTeam ? nx.idAwayTeam : nx.idHomeTeam;
+    oppBadge = await getJSON(`${TSDB}/lookupteam.php?id=${oppId}`).then((j) => j.teams?.[0]?.strBadge || "").catch(() => "");
+  }
+  $("s-futbol").querySelector(".meta").textContent = league?.strLeagueAlternate?.split(",")[0] || t.strLeague || "";
+  let nextHtml = `<p class="empty">Takvimde yaklaşan maç yok.</p>`;
+  if (nx) {
+    const ms = matchTime(nx) - Date.now(), d = Math.floor(ms / 864e5), h = Math.floor((ms % 864e5) / 36e5), m = Math.floor((ms % 36e5) / 6e4);
+    const [cd, cdu] = ms <= 0 ? ["Canlı", "maç başladı"] : d > 0 ? [`${d}g ${h}s`, "maça kalan"] : [`${h}:${String(m).padStart(2, "0")}`, "saat kaldı"];
+    const homeIsUs = nx.idHomeTeam === t.idTeam;
+    const badge = (us) => (us ? t.strBadge : oppBadge);
+    nextHtml = `<div class="fx-next">
+      <div class="fx-team">${badge(homeIsUs) ? `<img src="${esc(badge(homeIsUs))}/small" alt="" onerror="this.remove()">` : ""}<div class="n">${esc(nx.strHomeTeam)}</div></div>
+      <div class="fx-mid"><div class="cd">${cd}</div><div class="cdu">${cdu}</div><div class="when">${fmtDay(matchTime(nx), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</div></div>
+      <div class="fx-team away">${badge(!homeIsUs) ? `<img src="${esc(badge(!homeIsUs))}/small" alt="" onerror="this.remove()">` : ""}<div class="n">${esc(nx.strAwayTeam)}</div></div>
+    </div>`;
+  }
   const res = (e) => {
     const home = e.idHomeTeam === t.idTeam, gf = +(home ? e.intHomeScore : e.intAwayScore), ga = +(home ? e.intAwayScore : e.intHomeScore);
     const r = gf > ga ? "G" : gf < ga ? "M" : "B";
-    return `<div class="row"><b class="res ${r}">${r}</b><span>${esc(e.strHomeTeam)} <b>${e.intHomeScore ?? "-"} - ${e.intAwayScore ?? "-"}</b> ${esc(e.strAwayTeam)}</span><small>${matchTime(e).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })}</small></div>`;
+    return `<div class="item"><span class="res ${r}">${r}</span><span>${esc(e.strHomeTeam)} <span class="score">${e.intHomeScore ?? "–"}–${e.intAwayScore ?? "–"}</span> ${esc(e.strAwayTeam)}</span><small>${fmtDay(matchTime(e), { day: "numeric", month: "short" })}</small></div>`;
   };
-  const nx = next[0];
-  let countdown = "";
-  if (nx) {
-    const ms = matchTime(nx) - Date.now(), d = Math.floor(ms / 864e5), h = Math.floor((ms % 864e5) / 36e5);
-    countdown = ms > 0 ? (d > 0 ? `${d} gün ${h} saat` : `${h} saat ${Math.floor((ms % 36e5) / 6e4)} dk`) : "başladı";
-  }
-  el.querySelector(".content").innerHTML = `
-    <div class="col">
-      <div class="card2 hero">
-        <img src="${esc(t.strBadge)}/small" alt="" onerror="this.remove()">
-        <div><h2>${esc(t.strTeam)}</h2><div class="muted">${esc(t.strLeague || "")}</div></div>
-      </div>
-      ${nx ? `<div class="card2"><h3>Sıradaki maç</h3><div class="big2">${esc(nx.strHomeTeam)} – ${esc(nx.strAwayTeam)}</div>
-        <div class="muted">${matchTime(nx).toLocaleString("tr-TR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</div>
-        <div class="count">${countdown}</div></div>` : ""}
-      ${next.slice(1, 3).map((e) => `<div class="card2 small"><span>${esc(e.strHomeTeam)} – ${esc(e.strAwayTeam)}</span><small>${matchTime(e).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>`).join("")}
-    </div>
-    <div class="col">
-      <div class="card2"><h3>Son maçlar</h3>${last.slice(0, 5).map(res).join("") || '<p class="muted">Veri yok</p>'}</div>
-      ${table.length ? `<div class="card2"><h3>Puan durumu (ilk ${table.length})</h3>${table.map((r) => `<div class="row ${r.idTeam === t.idTeam ? "me" : ""}"><b>${r.intRank}</b><span>${esc(r.strTeam)}</span><small>${r.intPlayed} maç · <b>${r.intPoints}</b> p</small></div>`).join("")}</div>` : ""}
+  el.innerHTML = `${nextHtml}
+    <div class="two">
+      <div><p class="lbl">Son maç${last.length > 1 ? "lar" : ""}</p><div class="list">${last.slice(0, 5).map(res).join("") || '<p class="empty">Veri yok.</p>'}</div></div>
+      ${table.length ? `<div><p class="lbl">Puan durumu, ilk ${table.length}</p><div class="list">${table.map((r) => `<div class="item ${r.idTeam === t.idTeam ? "me" : ""}"><span class="res">${r.intRank}</span><span>${esc(r.strTeam)}</span><small>${r.intPoints} puan, ${r.intPlayed} maç</small></div>`).join("")}</div></div>` : ""}
     </div>`;
 };
 
-// ───────── Haberler (TRT RSS, r.jina.ai üzerinden) ─────────
-let newsTimer = null;
+// ───────── Haberler: öne çıkan + başlık listesi, 10 sn'de bir sıradaki ─────────
+let newsTimer = null, newsIdx = 0, newsItems = [];
+function showNews(i) {
+  const f = $("s-haber").querySelector(".feat"); if (!f || !newsItems.length) return;
+  newsIdx = (i + newsItems.length) % newsItems.length;
+  const n = newsItems[newsIdx];
+  f.classList.add("swap");
+  setTimeout(() => {
+    f.querySelector(".img").style.backgroundImage = n.img ? `url("${n.img}")` : "none";
+    f.querySelector(".cat").textContent = n.cat;
+    f.querySelector("h2").textContent = n.title;
+    f.querySelector("p").textContent = n.desc;
+    f.classList.remove("swap");
+  }, 450);
+  $("s-haber").querySelectorAll(".hl").forEach((b, k) => b.classList.toggle("on", k === newsIdx));
+  // Sadece başlık listesini kaydır (scrollIntoView ekran destesini de kaydırıyordu)
+  const box = $("s-haber").querySelector(".headlines"), on = box?.querySelector(".hl.on");
+  if (box && on) { const top = on.offsetTop - box.offsetTop; if (top < box.scrollTop || top + on.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTo({ top: Math.max(0, top - 20), behavior: "smooth" }); }
+}
 loaders.haber = async () => {
   const el = $("s-haber").querySelector(".content");
   const parse = (txt, cat) => txt.replace(/^[\s\S]*?Markdown Content:\s*/, "").split(/\n(?=### \[)/).map((b) => {
     const m = b.match(/### \[([^\]]+)\]\(([^)]+)\)/); if (!m) return null;
-    const img = b.match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1];
-    const desc = b.replace(/### \[[^\]]+\]\([^)]+\)/, "").replace(/!\[[^\]]*\]\([^)]+\)/g, "").replace(/\[[^\]]*\]\([^)]+\)/g, "").trim().slice(0, 240);
-    return { title: m[1], url: m[2], img, desc, cat };
+    return { title: m[1], url: m[2], img: b.match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1], cat,
+      desc: b.replace(/### \[[^\]]+\]\([^)]+\)/, "").replace(/!\[[^\]]*\]\([^)]+\)/g, "").replace(/\[[^\]]*\]\([^)]+\)/g, "").trim().slice(0, 260) };
   }).filter(Boolean);
   const [g, s] = await Promise.allSettled([jina("https://www.trthaber.com/manset_articles.rss"), jina("https://www.trthaber.com/spor_articles.rss")]);
-  const items = [...(g.status === "fulfilled" ? parse(g.value, "Gündem").slice(0, 10) : []), ...(s.status === "fulfilled" ? parse(s.value, "Spor").slice(0, 8) : [])];
-  if (!items.length) { el.innerHTML = '<p class="muted">Haberler alınamadı</p>'; return; }
-  window.__news = items;
-  el.innerHTML = `<div class="news">${items.map((n, i) => `
-    <article class="card2 n" style="--d:${i * 60}ms">
-      ${n.img ? `<img src="${esc(n.img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-      <div><span class="tag">${n.cat}</span><h4>${esc(n.title)}</h4><p>${esc(n.desc)}</p></div>
-    </article>`).join("")}</div>`;
-  clearInterval(newsTimer);
-  const box = el.querySelector(".news");
-  newsTimer = setInterval(() => {   // kendiliğinden yavaşça kaydır
-    if (currentScreen() !== "haber") return;
-    const max = box.scrollHeight - box.clientHeight;
-    box.scrollTo({ top: box.scrollTop + box.clientHeight * 0.5 > max ? 0 : box.scrollTop + box.clientHeight * 0.5, behavior: "smooth" });
-  }, 9000);
+  const G = g.status === "fulfilled" ? parse(g.value, "Gündem").slice(0, 9) : [], S = s.status === "fulfilled" ? parse(s.value, "Spor").slice(0, 6) : [];
+  newsItems = [];
+  for (let i = 0; i < Math.max(G.length, S.length); i++) { if (G[i]) newsItems.push(G[i]); if (i % 2 === 1 && S[i >> 1]) newsItems.push(S[i >> 1]); }
+  if (!newsItems.length) { el.innerHTML = '<p class="empty">Haberler şu an alınamıyor. Birkaç dakika sonra kendiliğinden tekrar denenecek.</p>'; lastLoad.haber = 0; return; }
+  $("s-haber").querySelector(".meta").textContent = "TRT Haber";
+  el.innerHTML = `<div class="news">
+    <div class="feat"><div class="img"></div><div class="cat"></div><h2></h2><p></p></div>
+    <div class="headlines">${newsItems.map((n, i) => `<button class="hl" data-i="${i}"><span class="c">${n.cat}</span>${esc(n.title)}</button>`).join("")}</div>
+  </div>`;
+  el.querySelectorAll(".hl").forEach((b) => b.addEventListener("click", () => { showNews(+b.dataset.i); restartNews(); }));
+  showNews(0); restartNews();
 };
+function restartNews() { clearInterval(newsTimer); newsTimer = setInterval(() => currentScreen() === "haber" && showNews(newsIdx + 1), 10000); }
+export const currentNews = () => newsItems[newsIdx] || null;
 
-// ───────── Detaylı hava (Open-Meteo) ─────────
-const WMO_ICON = (c) => (c === 0 ? "☀️" : c <= 2 ? "⛅" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 || (c >= 80 && c <= 82) ? "🌧️" : c <= 77 || c === 85 || c === 86 ? "❄️" : "⛈️");
-const WMO_TXT = { 0: "Açık", 1: "Az bulutlu", 2: "Parçalı bulutlu", 3: "Kapalı", 45: "Sisli", 48: "Sisli", 51: "Çisenti", 53: "Çisenti", 55: "Çisenti", 61: "Hafif yağmur", 63: "Yağmur", 65: "Kuvvetli yağmur", 71: "Hafif kar", 73: "Kar", 75: "Yoğun kar", 80: "Sağanak", 81: "Sağanak", 82: "Şiddetli sağanak", 95: "Fırtına" };
+// ───────── Hava ─────────
 loaders.hava = async () => {
   const el = $("s-hava").querySelector(".content");
   const city = settings.get().city || "İstanbul";
   const g = (await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=tr`)).results?.[0];
-  if (!g) { el.innerHTML = '<p class="muted">Şehir bulunamadı</p>'; return; }
-  const w = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&forecast_days=7`);
+  if (!g) { el.innerHTML = `<p class="empty">“${esc(city)}” şehrini bulamadım. Ayarlardan şehri değiştir.</p>`; return; }
+  const w = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m&hourly=temperature_2m,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&forecast_days=7`);
+  $("s-hava").querySelector(".meta").textContent = g.name;
   const now = Date.now();
-  const hi = w.hourly.time.findIndex((t) => new Date(t).getTime() >= now - 36e5);
-  const hrs = w.hourly.time.slice(hi, hi + 24).map((t, k) => ({ t, temp: w.hourly.temperature_2m[hi + k], p: w.hourly.precipitation_probability[hi + k], c: w.hourly.weather_code[hi + k] }));
-  // Sıcaklık çizgisi + yağış çubukları (SVG)
-  const W = 900, H = 170, min = Math.min(...hrs.map((h) => h.temp)) - 1, max = Math.max(...hrs.map((h) => h.temp)) + 1;
-  const X = (k) => 20 + (k * (W - 40)) / (hrs.length - 1), Y = (v) => 20 + ((max - v) * (H - 60)) / (max - min || 1);
-  const line = hrs.map((h, k) => `${k ? "L" : "M"}${X(k).toFixed(1)},${Y(h.temp).toFixed(1)}`).join(" ");
-  const svg = `<svg viewBox="0 0 ${W} ${H}" class="chart">
-    ${hrs.map((h, k) => `<rect x="${X(k) - 9}" y="${H - 20 - (h.p || 0) * 0.5}" width="18" height="${(h.p || 0) * 0.5}" rx="3" class="rain"/>`).join("")}
-    <path d="${line}" class="tline"/>
-    ${hrs.map((h, k) => (k % 3 === 0 ? `<text x="${X(k)}" y="${Y(h.temp) - 10}" class="tl">${Math.round(h.temp)}°</text><text x="${X(k)}" y="${H - 4}" class="hl">${new Date(h.t).getHours()}:00</text>` : "")).join("")}
+  const hi = Math.max(0, w.hourly.time.findIndex((t) => new Date(t).getTime() >= now - 36e5));
+  const hrs = w.hourly.time.slice(hi, hi + 25).map((t, k) => ({ t, temp: w.hourly.temperature_2m[hi + k], p: w.hourly.precipitation_probability[hi + k] || 0 }));
+  const W = 1000, H = 190, top = 26, bot = 30;
+  const mn = Math.min(...hrs.map((h) => h.temp)), mx = Math.max(...hrs.map((h) => h.temp)), span = Math.max(4, mx - mn);
+  const X = (k) => (k * W) / (hrs.length - 1), Y = (v) => top + ((mx + span * 0.15 - v) * (H - top - bot)) / (span * 1.3);
+  const pts = hrs.map((h, k) => [X(k), Y(h.temp)]);
+  let d = `M${pts[0][0]},${pts[0][1]}`;   // yumuşak eğri
+  for (let k = 1; k < pts.length; k++) { const [x0, y0] = pts[k - 1], [x1, y1] = pts[k], cx = (x0 + x1) / 2; d += ` C${cx},${y0} ${cx},${y1} ${x1},${y1}`; }
+  const iMax = hrs.reduce((b, h, k) => (h.temp > hrs[b].temp ? k : b), 0), iMin = hrs.reduce((b, h, k) => (h.temp < hrs[b].temp ? k : b), 0);
+  const svg = `<svg viewBox="0 0 ${W} ${H}" class="chart" preserveAspectRatio="none">
+    <defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd3e6" stop-opacity=".18"/><stop offset="1" stop-color="#7fd3e6" stop-opacity="0"/></linearGradient></defs>
+    <line class="axis" x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}"/>
+    ${hrs.map((h, k) => (h.p > 5 ? `<rect class="rain" x="${X(k) - 7}" y="${H - bot - h.p * 0.6}" width="14" height="${h.p * 0.6}"/>` : "")).join("")}
+    <path class="tarea" d="${d} L${W},${H - bot} L0,${H - bot} Z"/>
+    <path class="tline" d="${d}"/>
+    <line class="now" x1="${X(1)}" x2="${X(1)}" y1="${top - 10}" y2="${H - bot}"/>
+    ${[iMax, iMin].filter((v, i, a) => a.indexOf(v) === i).map((k) => `<text class="tl" x="${Math.min(W - 20, Math.max(20, X(k)))}" y="${Y(hrs[k].temp) - 12}">${Math.round(hrs[k].temp)}°</text>`).join("")}
+    ${hrs.map((h, k) => (k % 3 === 1 ? `<text class="hl2" x="${X(k)}" y="${H - 8}">${k === 1 ? "şimdi" : String(new Date(h.t).getHours()).padStart(2, "0")}</text>` : "")).join("")}
   </svg>`;
-  const c = w.current, d = w.daily;
+  const c = w.current, dd = w.daily;
   el.innerHTML = `
-    <div class="card2 hero wx">
-      <div class="wxicon">${WMO_ICON(c.weather_code)}</div>
-      <div><div class="huge">${Math.round(c.temperature_2m)}°</div><div>${WMO_TXT[c.weather_code] ?? ""} · ${esc(g.name)}</div>
-      <div class="muted">Hissedilen ${Math.round(c.apparent_temperature)}° · Nem %${c.relative_humidity_2m} · Rüzgâr ${Math.round(c.wind_speed_10m)} km/s</div>
-      <div class="muted">Gün doğumu ${d.sunrise[0].slice(11)} · Gün batımı ${d.sunset[0].slice(11)}</div></div>
+    <div class="wx-top">
+      <div class="num">${Math.round(c.temperature_2m)}<span class="deg">°</span></div>
+      ${wxIcon(c.weather_code)}
+      <div><div class="desc">${WMO_TXT[c.weather_code] ?? ""}, hissedilen ${Math.round(c.apparent_temperature)}°</div>
+        <div class="sub">Nem %${c.relative_humidity_2m}, rüzgâr ${Math.round(c.wind_speed_10m)} km/s<br>Gün doğumu ${dd.sunrise[0].slice(11)}, batımı ${dd.sunset[0].slice(11)}</div></div>
     </div>
-    <div class="card2"><h3>24 saat · sıcaklık ve yağış ihtimali</h3>${svg}</div>
-    <div class="days">${d.time.map((t, k) => `<div class="card2 day" style="--d:${k * 70}ms"><b>${k === 0 ? "Bugün" : new Date(t).toLocaleDateString("tr-TR", { weekday: "short" })}</b><div class="di">${WMO_ICON(d.weather_code[k])}</div><div>${Math.round(d.temperature_2m_max[k])}° <span class="muted">${Math.round(d.temperature_2m_min[k])}°</span></div><small>☔ %${d.precipitation_probability_max[k] ?? 0}</small></div>`).join("")}</div>`;
+    <p class="lbl">Önümüzdeki 24 saat, sıcaklık ve yağış ihtimali</p>
+    ${svg}
+    <div class="days">${dd.time.map((t, k) => `<div class="day"><span>${k === 0 ? "Bugün" : fmtDay(new Date(t), { weekday: "short" })}</span>${wxIcon(dd.weather_code[k])}<span class="hi">${Math.round(dd.temperature_2m_max[k])}° <span class="lo">${Math.round(dd.temperature_2m_min[k])}°</span></span><span class="p">${dd.precipitation_probability_max[k] ? `yağış %${dd.precipitation_probability_max[k]}` : "&nbsp;"}</span></div>`).join("")}</div>`;
 };
 
-// ───────── Piyasa (Frankfurter + CoinGecko) ─────────
+// ───────── Piyasa: değer + 30 günlük iz ─────────
+const spark = (arr) => {
+  if (!arr || arr.length < 2) return "";
+  const mn = Math.min(...arr), mx = Math.max(...arr), r = mx - mn || 1;
+  return `<svg viewBox="0 0 200 46" preserveAspectRatio="none"><path d="${arr.map((v, i) => `${i ? "L" : "M"}${((i * 200) / (arr.length - 1)).toFixed(1)},${(4 + ((mx - v) * 38) / r).toFixed(1)}`).join(" ")}"/></svg>`;
+};
 loaders.piyasa = async () => {
   const el = $("s-piyasa").querySelector(".content");
   const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
-  const [fx, fxOld, cg] = await Promise.all([
-    getJSON("https://api.frankfurter.dev/v1/latest?base=TRY&symbols=USD,EUR,GBP"),
-    getJSON(`https://api.frankfurter.dev/v1/${day(4)}..${day(1)}?base=TRY&symbols=USD,EUR,GBP`).catch(() => null),
+  const cgChart = (id) => getJSON(`https://api.coingecko.com/api/v3/coins/${id}/market_chart?vs_currency=usd&days=30&interval=daily`).then((j) => j.prices.map((p) => p[1])).catch(() => null);
+  const [series, cg, btcS, ethS, goldS] = await Promise.all([
+    getJSON(`https://api.frankfurter.dev/v1/${day(32)}..?base=TRY&symbols=USD,EUR,GBP`).catch(() => null),
     getJSON("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether-gold&vs_currencies=try,usd&include_24hr_change=true").catch(() => null),
+    cgChart("bitcoin"), cgChart("ethereum"), cgChart("tether-gold"),
   ]);
-  const prevRates = fxOld ? Object.values(fxOld.rates).at(-2) || Object.values(fxOld.rates).at(-1) : null;
-  const tl = (v, dig = 2) => v.toLocaleString("tr-TR", { minimumFractionDigits: dig, maximumFractionDigits: dig });
-  const tile = (name, val, ch, sub = "") => `<div class="card2 tile"><h3>${name}</h3><div class="huge2">${val}</div>${ch == null ? "" : `<div class="${ch >= 0 ? "up" : "down"}">${ch >= 0 ? "▲" : "▼"} %${tl(Math.abs(ch))}</div>`}<small class="muted">${sub}</small></div>`;
-  const fxTile = (code, name) => {
-    const v = 1 / fx.rates[code], p = prevRates?.[code] ? 1 / prevRates[code] : null;
-    return tile(name, `₺${tl(v)}`, p ? ((v - p) / p) * 100 : null, `Merkez bankası kuru · ${fx.date}`);
+  const tiles = [];
+  const tile = (name, val, ch, arr, sub) => {
+    const dir = ch == null ? "" : ch > 0.005 ? "up" : ch < -0.005 ? "down" : "";
+    tiles.push(`<div class="mkt ${dir}"><div class="name">${name}</div><div class="v num">${val}</div><div class="ch">${ch == null ? sub || "" : `${ch >= 0 ? "+" : "−"}%${tl(Math.abs(ch))} ${sub || ""}`}</div>${spark(arr)}</div>`);
   };
-  const gram = cg?.["tether-gold"] ? cg["tether-gold"].try / 31.1035 : null;
-  el.innerHTML = `<div class="tiles">
-    ${fxTile("USD", "Dolar")}${fxTile("EUR", "Euro")}${fxTile("GBP", "Sterlin")}
-    ${gram ? tile("Gram altın", `₺${tl(gram, 0)}`, cg["tether-gold"].try_24h_change, "ons fiyatından yaklaşık") : ""}
-    ${cg?.bitcoin ? tile("BITCOIN", `$${tl(cg.bitcoin.usd, 0)}`, cg.bitcoin.usd_24h_change, `₺${tl(cg.bitcoin.try, 0)}`) : ""}
-    ${cg?.ethereum ? tile("ETHEREUM", `$${tl(cg.ethereum.usd, 0)}`, cg.ethereum.usd_24h_change, `₺${tl(cg.ethereum.try, 0)}`) : ""}
-  </div><p class="muted center">Güncelleme: ${new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })} · yatırım tavsiyesi değildir</p>`;
+  if (series?.rates) {
+    const days = Object.keys(series.rates).sort();
+    for (const [code, name] of [["USD", "Dolar"], ["EUR", "Euro"], ["GBP", "Sterlin"]]) {
+      const arr = days.map((d) => 1 / series.rates[d][code]);
+      const v = arr.at(-1), p = arr.at(-2);
+      tile(name, `₺${tl(v)}`, p ? ((v - p) / p) * 100 : null, arr, "dünden");
+    }
+  }
+  if (cg?.["tether-gold"]) tile("Gram altın", `₺${tl(cg["tether-gold"].try / 31.1035, 0)}`, cg["tether-gold"].try_24h_change, goldS, "24 saat");
+  if (cg?.bitcoin) tile("Bitcoin", `$${tl(cg.bitcoin.usd, 0)}`, cg.bitcoin.usd_24h_change, btcS, "24 saat");
+  if (cg?.ethereum) tile("Ethereum", `$${tl(cg.ethereum.usd, 0)}`, cg.ethereum.usd_24h_change, ethS, "24 saat");
+  $("s-piyasa").querySelector(".meta").textContent = `${new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })} itibarıyla`;
+  el.innerHTML = tiles.length
+    ? `<div class="mkts">${tiles.join("")}</div><p class="foot">Çizgiler son 30 günü gösterir. Kurlar Avrupa Merkez Bankası, altın ve kripto CoinGecko verisidir. Gram altın ons fiyatından hesaplanır.</p>`
+    : '<p class="empty">Piyasa verisi şu an alınamıyor.</p>';
 };
 
 // ───────── Hafıza ve ajanda ─────────
@@ -221,98 +260,98 @@ export function renderMemory() {
   const el = $("s-hafiza")?.querySelector(".content"); if (!el) return;
   const ns = notes.all(), rs = reminders.all();
   el.innerHTML = `
-    <div class="col"><div class="card2"><h3>Jarvis'in bildikleri (${ns.length})</h3>
-      ${ns.length ? ns.map((n, i) => `<div class="row"><span>${esc(n.text)}</span><button class="x" data-note="${i}">✕</button></div>`).reverse().join("") : '<p class="muted">Henüz not yok. “Jarvis, şunu unutma: …” de.</p>'}
-    </div></div>
-    <div class="col"><div class="card2"><h3>Alarmlar ve hatırlatmalar</h3>
-      ${rs.length ? rs.map((r) => `<div class="row"><b>${r.kind === "alarm" ? "⏰" : "🔔"}</b><span>${new Date(r.at).toLocaleString("tr-TR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${esc(r.text)}</span><button class="x" data-rem="${r.id}">✕</button></div>`).join("") : '<p class="muted">Kurulu alarm yok. “Jarvis, yarın 7’de beni uyandır” de.</p>'}
-    </div></div>`;
+    <div><p class="lbl">Senin hakkında bildiklerim</p>
+      ${ns.length ? `<div class="list">${ns.map((n, i) => ({ n, i })).reverse().map(({ n, i }) => `<div class="item"><span></span><span>${esc(n.text)}</span><button class="x" data-note="${i}" aria-label="Sil">×</button></div>`).join("")}</div>`
+        : '<p class="empty">Henüz bir şey kaydetmedim. “Jarvis, şunu unutma” diyerek bana bir şey öğretebilirsin.</p>'}</div>
+    <div><p class="lbl">Alarmlar ve hatırlatmalar</p>
+      ${rs.length ? `<div class="list">${rs.map((r) => `<div class="item"><span class="res" style="color:var(--${r.kind === "alarm" ? "signal" : "glass"})">${r.kind === "alarm" ? "A" : "H"}</span><span>${esc(r.text)}<br><small>${fmtDay(new Date(r.at), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</small></span><button class="x" data-rem="${r.id}" aria-label="Sil">×</button></div>`).join("")}</div>`
+        : '<p class="empty">Kurulu alarm yok. “Jarvis, yarın yedide beni uyandır” de.</p>'}</div>`;
   el.querySelectorAll("[data-note]").forEach((b) => b.addEventListener("click", () => { notes.remove(+b.dataset.note); renderMemory(); }));
   el.querySelectorAll("[data-rem]").forEach((b) => b.addEventListener("click", () => { reminders.remove(b.dataset.rem); renderMemory(); window.dispatchEvent(new Event("jarvis-reminders")); }));
 }
 loaders.hafiza = async () => renderMemory();
 window.addEventListener("jarvis-changed", (e) => { if (/notes|reminders/.test(e.detail)) renderMemory(); });
 
-// ───────── Fotoğraf çerçevesi (picsum.photos) ─────────
+// ───────── Müzik (Spotify) ─────────
+const IC = {
+  prev: SV('<path d="M14 12v24M34 12L18 24l16 12z" fill="currentColor"/>'),
+  next: SV('<path d="M34 12v24M14 12l16 12-16 12z" fill="currentColor"/>'),
+  play: SV('<path d="M17 11l20 13-20 13z" fill="currentColor"/>'),
+  pause: SV('<path d="M16 11v26M32 11v26" stroke-width="5"/>'),
+};
+const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+let np = null, npTimer = null;
+export const nowPlayingCache = () => np;
+export async function refreshMusic() {
+  if (!spotify.connected()) { np = null; renderMusic(); return; }
+  try { np = await spotify.nowPlaying(); } catch (e) { np = { error: e.message }; }
+  renderMusic();
+}
+function renderMusic() {
+  const el = $("s-muzik")?.querySelector(".content"), mini = $("music-mini");
+  if (mini) mini.innerHTML = np?.title && np.playing ? `${np.art ? `<img src="${esc(np.art)}" alt="">` : ""}<div><div class="t1">${esc(np.title)}</div><div class="t2">${esc(np.artist)}</div></div>` : "";
+  if (!el) return;
+  if (!spotify.connected()) {
+    el.innerHTML = `<div class="connect"><h2>Spotify bağlı değil</h2><p>Bağlandıktan sonra “Jarvis, Tarkan aç” ya da “sıradaki şarkı” diyebilirsin. Müzik bu iPad'deki Spotify uygulamasından çalar.</p><button class="btn" id="spConnect">Spotify'a bağlan</button></div>`;
+    $("spConnect").addEventListener("click", () => spotify.connect());
+    return;
+  }
+  if (!np || np.error || !np.title) {
+    el.innerHTML = `<div class="connect"><h2>${np?.error ? "Spotify'a ulaşılamadı" : "Şu an bir şey çalmıyor"}</h2><p>${esc(np?.error || "“Jarvis, biraz müzik aç” de ya da iPad'de Spotify uygulamasını açıp bir şarkı başlat.")}</p></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="np">
+    <div class="art" style="background-image:url('${esc(np.art)}')"></div>
+    <div>
+      <div class="tt">${esc(np.title)}</div><div class="ar">${esc(np.artist)}</div>
+      <div class="bar"><i style="width:${((np.progress / np.duration) * 100).toFixed(2)}%"></i></div>
+      <div class="times"><span>${mmss(np.progress)}</span><span>${mmss(np.duration)}</span></div>
+      <div class="ctl">
+        <button data-a="previous" aria-label="Önceki">${IC.prev}</button>
+        <button class="main" data-a="${np.playing ? "pause" : "resume"}" aria-label="${np.playing ? "Duraklat" : "Çal"}">${np.playing ? IC.pause : IC.play}</button>
+        <button data-a="next" aria-label="Sonraki">${IC.next}</button>
+      </div>
+      ${np.device ? `<div class="dev">${esc(np.device)} üzerinde çalıyor</div>` : ""}
+    </div></div>`;
+  el.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", async () => { try { await spotify.control(b.dataset.a); } catch (e) { console.warn(e); } setTimeout(refreshMusic, 600); }));
+}
+loaders.muzik = async () => refreshMusic();
+
+// ───────── Fotoğraf çerçevesi ─────────
 let photoTimer = null, photoFlip = false;
 function nextPhoto() {
-  const box = $("s-foto"); if (!box) return;
-  const imgs = box.querySelectorAll(".ph");
+  const imgs = $("s-foto").querySelectorAll(".ph");
   const nxt = imgs[photoFlip ? 0 : 1], cur = imgs[photoFlip ? 1 : 0];
-  const url = `https://picsum.photos/${Math.round(innerWidth * devicePixelRatio)}/${Math.round(innerHeight * devicePixelRatio)}?random=${Date.now()}`;
   const im = new Image();
   im.onload = () => { nxt.style.backgroundImage = `url("${im.src}")`; nxt.classList.add("show"); cur.classList.remove("show"); photoFlip = !photoFlip; };
-  im.src = url;
+  im.src = `https://picsum.photos/${Math.round(innerWidth * devicePixelRatio)}/${Math.round(innerHeight * devicePixelRatio)}?random=${Date.now()}`;
 }
 loaders.foto = async () => { nextPhoto(); clearInterval(photoTimer); photoTimer = setInterval(() => currentScreen() === "foto" && nextPhoto(), 60000); };
 
-// ───────── Radyo (radio-browser.info, sadece https yayınlar) ─────────
-const RB = "https://de1.api.radio-browser.info/json";
-let stations = [], nowPlaying = null;
-export const radio = {
-  el: null,
-  async list() {
-    if (stations.length) return stations;
-    const s = await getJSON(`${RB}/stations/search?countrycode=TR&order=votes&reverse=true&limit=80&hidebroken=true`);
-    stations = s.filter((x) => x.url_resolved?.startsWith("https")).slice(0, 24);
-    return stations;
-  },
-  async find(name) {
-    const q = (name || "").toLocaleLowerCase("tr");
-    const local = (await radio.list()).find((s) => s.name.toLocaleLowerCase("tr").includes(q));
-    if (local) return local;
-    const s = await getJSON(`${RB}/stations/search?name=${encodeURIComponent(name)}&order=votes&reverse=true&limit=15&hidebroken=true`);
-    return s.find((x) => x.url_resolved?.startsWith("https")) || null;
-  },
-  async play(st) {
-    if (!st) return false;
-    radio.el.src = st.url_resolved; radio.el.volume = 1;
-    nowPlaying = st;
-    try { await radio.el.play(); } catch (e) { console.warn("radyo", e); nowPlaying = null; renderRadio(); return false; }
-    renderRadio(); return true;
-  },
-  stop() { radio.el.pause(); radio.el.removeAttribute("src"); radio.el.load(); nowPlaying = null; renderRadio(); },
-  duck(on) { if (radio.el) radio.el.volume = on ? 0.12 : 1; },
-  get playing() { return nowPlaying?.name || null; },
-};
-function renderRadio() {
-  const el = $("s-radyo")?.querySelector(".content"); if (!el) return;
-  el.innerHTML = `
-    <div class="card2 hero np">${nowPlaying ? `<img src="${esc(nowPlaying.favicon)}" alt="" onerror="this.remove()"><div><div class="muted">Çalıyor</div><h2>${esc(nowPlaying.name)}</h2><div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div><button class="stop">■ Durdur</button>`
-      : `<div><h2>Radyo</h2><div class="muted">Bir istasyona dokun ya da “Jarvis, Kral FM aç” de.</div></div>`}</div>
-    <div class="stations">${stations.map((s, i) => `<button class="card2 st ${nowPlaying?.stationuuid === s.stationuuid ? "on" : ""}" data-i="${i}" style="--d:${i * 30}ms">${s.favicon ? `<img src="${esc(s.favicon)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span>${esc(s.name)}</span></button>`).join("")}</div>`;
-  el.querySelector(".stop")?.addEventListener("click", () => radio.stop());
-  el.querySelectorAll(".st").forEach((b) => b.addEventListener("click", () => radio.play(stations[+b.dataset.i])));
-}
-loaders.radyo = async () => { await radio.list(); renderRadio(); };
-
 // ───────── Gece saati ─────────
 function tickNight() {
-  const el = $("nightClock"); if (!el) return;
-  const now = new Date();
-  el.textContent = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const t = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  $("nightClock").textContent = t; $("fotoClock").textContent = t;
   const nx = reminders.all().find((r) => r.kind === "alarm");
-  $("nightAlarm").textContent = nx ? `⏰ ${new Date(nx.at).toLocaleString("tr-TR", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : "";
-  $("fotoClock") && ($("fotoClock").textContent = el.textContent);
+  $("nightAlarm").textContent = nx ? `Alarm ${fmtDay(new Date(nx.at), { weekday: "long", hour: "2-digit", minute: "2-digit" })}` : "";
 }
 
-// ───────── Alarm çalması ─────────
+// ───────── Alarm ─────────
 let alarmNodes = null, alarmTimeout = null;
 export function ringAlarm(label, ctx) {
   stopAlarm();
   $("alarmLabel").textContent = label || "Alarm";
   $("alarmTime").textContent = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
   $("alarm").classList.remove("hidden");
-  // Yükselen bip deseni (AudioContext; ses dosyası gerekmez)
-  if (ctx) {
+  if (ctx) {   // yükselen bip deseni, ses dosyası gerekmez
     try { ctx.resume?.(); } catch {}
     const g = ctx.createGain(); g.gain.value = 0; g.connect(ctx.destination);
-    const o = ctx.createOscillator(); o.type = "square"; o.frequency.value = 880; o.connect(g); o.start();
-    let vol = 0.05, k = 0;
+    const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = 880; o.connect(g); o.start();
+    let vol = 0.06, k = 0;
     const iv = setInterval(() => {
       const t = ctx.currentTime;
       for (let b = 0; b < 4; b++) { g.gain.setValueAtTime(vol, t + b * 0.18); g.gain.setValueAtTime(0, t + b * 0.18 + 0.1); }
-      if (++k % 5 === 0) vol = Math.min(0.35, vol * 1.4);
+      if (++k % 5 === 0) vol = Math.min(0.4, vol * 1.4);
     }, 1200);
     alarmNodes = { o, g, iv };
   }
@@ -323,15 +362,16 @@ export function stopAlarm() {
   if (alarmNodes) { clearInterval(alarmNodes.iv); try { alarmNodes.o.stop(); alarmNodes.g.disconnect(); } catch {} alarmNodes = null; }
   $("alarm")?.classList.add("hidden");
 }
-export const alarmRinging = () => !!alarmNodes || !$("alarm")?.classList.contains("hidden");
+export const alarmRinging = () => !$("alarm")?.classList.contains("hidden");
 
 export function initScreens() {
-  radio.el = $("radioEl");
   buildDeck();
+  document.querySelectorAll(".sh").forEach((h) => h.insertAdjacentHTML("beforeend", '<span class="meta"></span>'));
   $("alarmStop").addEventListener("click", stopAlarm);
   tickNight(); setInterval(tickNight, 10000);
   go(0, { auto: true });
-  // Arka planda hafif ön yükleme
-  setTimeout(() => ["futbol", "hava", "piyasa"].forEach((id) => { lastLoad[id] = Date.now(); loaders[id]().catch(() => {}); }), 4000);
+  setTimeout(() => ["futbol", "hava", "piyasa", "haber"].forEach((id) => { lastLoad[id] = Date.now(); loaders[id]().catch(() => {}); }), 3000);
   renderMemory();
+  refreshMusic(); clearInterval(npTimer);
+  npTimer = setInterval(() => { if (spotify.connected() && (currentScreen() === "muzik" || currentScreen() === "home")) refreshMusic(); }, 5000);
 }

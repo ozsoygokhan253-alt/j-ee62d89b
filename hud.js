@@ -28,18 +28,22 @@ export async function refreshWeather() {
     const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${geo.lat}&longitude=${geo.lon}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`)).json();
     const c = w.current, d = w.daily;
     $("weather").querySelector(".body").innerHTML =
-      `<div class="big">${Math.round(c.temperature_2m)}°</div>${WMO[c.weather_code] ?? ""} · ${geo.name}<br>` +
-      `Hissedilen ${Math.round(c.apparent_temperature)}° · ${Math.round(d.temperature_2m_min[0])}°/${Math.round(d.temperature_2m_max[0])}° · Yağış %${d.precipitation_probability_max[0] ?? 0}`;
+      `<div class="t">${Math.round(c.temperature_2m)}<span class="deg">°</span></div><div class="d">${WMO[c.weather_code] ?? ""}, ${geo.name}. En düşük ${Math.round(d.temperature_2m_min[0])}°, en yüksek ${Math.round(d.temperature_2m_max[0])}°</div>`;
   } catch (e) {
     $("weather").querySelector(".body").textContent = "Hava alınamadı";
   }
 }
 
 export function renderReminders() {
-  const list = reminders.all().slice(0, 4);
-  $("reminders").querySelector(".body").innerHTML = list.length
-    ? list.map((r) => `${new Date(r.at).toLocaleString("tr-TR", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · ${escapeHtml(r.text)}`).join("<br>")
-    : "Yok";
+  const list = reminders.all().slice(0, 3);
+  const when = (iso) => {
+    const d = new Date(iso), now = new Date(), tom = new Date(now); tom.setDate(now.getDate() + 1);
+    const hm = d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === now.toDateString()) return `Bugün ${hm}`;
+    if (d.toDateString() === tom.toDateString()) return `Yarın ${hm}`;
+    return d.toLocaleString("tr-TR", { weekday: "long", hour: "2-digit", minute: "2-digit" });
+  };
+  $("reminders").querySelector(".body").innerHTML = list.map((r) => `<span class="when">${when(r.at)}</span> ${escapeHtml(r.text)}`).join("<br>");
 }
 
 export function setSys(text) { $("sys").querySelector(".body").innerHTML = text; }
