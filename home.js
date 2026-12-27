@@ -12,6 +12,7 @@ async function devices() {
   cacheAt = Date.now();
   return cache;
 }
+export async function deviceDump() { try { return (await devices()).map((d) => `${d.ad} [${d.swComp}] ${d.yetenek.filter((c) => !/^(healthCheck|refresh|ocf|execute)/.test(c)).slice(0, 6).join(",")}`).join(" | ").slice(0, 600); } catch (e) { return "hata: " + e.message; } }
 async function find(name) {
   const l = await devices(), k = norm(name);
   const words = k.split(" ").filter((w) => w.length > 2);

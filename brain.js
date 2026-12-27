@@ -441,7 +441,13 @@ export async function runTool(name, args, key, model, onEvent) {
       catch (e) { return { error: e.message }; }
     }
     case "music_control": try { await ui.musicControl(args.action); return { ok: true }; } catch (e) { return { error: e.message }; }
-    case "smart_home": { onEvent?.("search", "akıllı ev"); const { homeControl } = await import("./home.js"); return await homeControl(args); }
+    case "smart_home": {
+      onEvent?.("search", "akıllı ev");
+      const { homeControl, deviceDump } = await import("./home.js");
+      const r = await homeControl(args);
+      try { window.__dlog?.("home_cagri", { args, sonuc: JSON.stringify(r).slice(0, 300), cihazlar: await deviceDump() }); } catch {}
+      return r;
+    }
     case "english_course": {
       if (!kurs.ready() && args.op !== "sync") { const r = await kurs.sync(); if (!r.ok) return { error: "Kurs henüz bu cihaza inmedi; bilgisayar açıkken otomatik iner.", ayrinti: r.error }; }
       const d = kurs.data();
