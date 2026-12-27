@@ -121,7 +121,7 @@ export const TOOLS = [{
         key: { type: "STRING", enum: ["play_pause", "next", "previous", "stop"] },
         level: { type: "NUMBER" }, mute: { type: "BOOLEAN" },
         mode: { type: "STRING", enum: ["lock", "sleep", "shutdown", "restart", "cancel"] } }, required: ["action"] } },
-    { name: "tv_control", description: "Salondaki Samsung televizyonu kontrol eder (bilgisayar açıkken çalışır). op: status (açık mı, kanal, ses), on, off, volume (value 0-100), volume_up, volume_down, mute, unmute, channel (value: kanal numarası), channel_up, channel_down, source (value: HDMI1, HDMI2, TV), app (value: youtube, netflix, prime video, disney+, spotify, tabii, exxen, blutv, apple tv, twitch), key (value: HOME, BACK, OK, UP, DOWN, LEFT, RIGHT, MENU, PLAY, PAUSE…).",
+    { name: "tv_control", description: "Salondaki Samsung televizyonu kontrol eder (bilgisayar kapalıyken de çalışır). op: status (açık mı, kanal, ses), on, off, volume (value 0-100), volume_up, volume_down, mute, unmute, channel (value: kanal numarası), channel_up, channel_down, source (value: HDMI1, HDMI2, TV), app (value: youtube, netflix, prime video, disney+, spotify, tabii, exxen, blutv, apple tv, twitch), key (value: HOME, BACK, OK, UP, DOWN, LEFT, RIGHT, MENU, PLAY, PAUSE…).",
       parameters: { type: "OBJECT", properties: {
         op: { type: "STRING", enum: ["status", "on", "off", "volume", "volume_up", "volume_down", "mute", "unmute", "channel", "channel_up", "channel_down", "source", "app", "key"] },
         value: { type: "STRING" } }, required: ["op"] } },
@@ -372,7 +372,8 @@ export async function runTool(name, args, key, model, onEvent) {
     }
     case "tv_control": {
       onEvent?.("search", "televizyon");
-      return await pcCommand("tv", { op: args.op, value: args.value }, args.op === "on" ? 20000 : 10000);
+      const { tvControl } = await import("./tv.js");
+      return await tvControl(args.op, args.value);
     }
     case "deep_think": {
       // Akıllı modeller ücretsizde ~1 dk sürüyor: arka planda düşün, hazır olunca Jarvis kendisi söylesin
