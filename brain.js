@@ -62,6 +62,8 @@ Konuşma tarzı:
 - Ses tanıma kelimeleri yanlış yazabilir; en mantıklı anlamı tahmin et.
 
 Araçlar:
+- Televizyon: "televizyonu aç/kapat", "TV'de YouTube aç", "kanalı 5 yap", "TV'nin sesini kıs" → tv_control. TV kapatma onaysız yapılabilir.
+- Ekran: "ekranda ne yazıyor", "Claude ne yazdı oku", "bilgisayardaki hatayı açıkla" → read_screen. Okunacak metni doğal bir dille, kısaltmadan söyle.
 - Bilgisayar: "bilgisayarda/PC'de X aç", "bilgisayarın sesini kıs", "bilgisayarı kilitle" gibi isteklerde pc_control kullan. Kapatma (shutdown/restart), uyku ve uygulama kapatma (close_app) öncesinde sahibinden kısa bir onay al ("Emin misiniz efendim?"); kilitleme ve açma işlemleri onaysız yapılabilir. "Müziği aç" gibi bilgisayar belirtilmeyen müzik istekleri Spotify'a (iPad) gider.
 - Sahibi teşekkür edip ya da "sağ ol", "eyvallah", "görüşürüz", "bu kadar" deyip konuşmayı bitirirse MUTLAKA end_conversation aracını çağır, sonra tek kısa veda cümlesi söyle; "başka bir şey" diye soru sorma.
 - Güncel bilgi gerekiyorsa ASLA tahmin etme ve "bilmiyorum" demeden önce mutlaka araç kullan: hava için get_weather; bir takımın maçları/skorları için football; bugünün maçları ve canlı skor için todays_matches; lig sıralaması için league_table; dolar/euro/altın/bitcoin için market; namaz vakitleri için prayer_times; haber ve diğer güncel şeyler için web_search kullan.
@@ -115,6 +117,13 @@ export const TOOLS = [{
         key: { type: "STRING", enum: ["play_pause", "next", "previous", "stop"] },
         level: { type: "NUMBER" }, mute: { type: "BOOLEAN" },
         mode: { type: "STRING", enum: ["lock", "sleep", "shutdown", "restart", "cancel"] } }, required: ["action"] } },
+    { name: "tv_control", description: "Salondaki Samsung televizyonu kontrol eder (bilgisayar açıkken çalışır). op: status (açık mı, kanal, ses), on, off, volume (value 0-100), volume_up, volume_down, mute, unmute, channel (value: kanal numarası), channel_up, channel_down, source (value: HDMI1, HDMI2, TV), app (value: youtube, netflix, prime video, disney+, spotify, tabii, exxen, blutv, apple tv, twitch), key (value: HOME, BACK, OK, UP, DOWN, LEFT, RIGHT, MENU, PLAY, PAUSE…).",
+      parameters: { type: "OBJECT", properties: {
+        op: { type: "STRING", enum: ["status", "on", "off", "volume", "volume_up", "volume_down", "mute", "unmute", "channel", "channel_up", "channel_down", "source", "app", "key"] },
+        value: { type: "STRING" } }, required: ["op"] } },
+    { name: "read_screen", description: "Sahibinin bilgisayar ekranına bakar ve soruyu cevaplar: ekranda ne yazıyor, açık sohbeti/mesajı oku, hatayı açıkla, özetle. Bilgisayar açık olmalı.",
+      parameters: { type: "OBJECT", properties: {
+        question: { type: "STRING", description: "Ekranla ilgili ne isteniyor, örn. 'Claude'un son yazdığı mesajı oku' ya da 'ekranda ne var'" } }, required: ["question"] } },
     { name: "start_timer", description: "Geri sayım zamanlayıcısı kurar ('10 dakikalık zamanlayıcı', 'çay için 5 dakika say'). Süre dolunca alarm çalar; ekranda geri sayım görünür.",
       parameters: { type: "OBJECT", properties: { minutes: { type: "NUMBER" }, seconds: { type: "NUMBER" }, label: { type: "STRING", description: "örn. Çay" } } } },
     { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
@@ -349,6 +358,24 @@ export async function runTool(name, args, key, model, onEvent) {
       const { action, ...rest } = args;
       onEvent?.("search", "bilgisayar");
       return await pcCommand(action, rest, action === "ping" ? 6000 : 10000);
+    }
+    case "tv_control": {
+      onEvent?.("search", "televizyon");
+      return await pcCommand("tv", { op: args.op, value: args.value }, args.op === "on" ? 20000 : 10000);
+    }
+    case "read_screen": {
+      onEvent?.("search", "ekrana bakıyorum");
+      const shot = await pcCommand("screen", {}, 25000);
+      if (!shot?.jpeg) return shot;
+      const r = await fetch(`${API}/models/gemini-3.1-flash-lite:generateContent?key=${encodeURIComponent(key)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [
+          { inlineData: { mimeType: "image/jpeg", data: shot.jpeg } },
+          { text: `Bu, sahibimin bilgisayar ekranının görüntüsü. İstek: ${args.question}\nTürkçe cevap ver. Bir metni okuman istenirse metni olduğu gibi, sesli okunacak şekilde ver (kod bloklarını ve sembolleri atla, uzun ise ilk ~150 kelimeyi ver ve devamı olduğunu söyle). Ekranda olmayan bir şeyi uydurma.` } ] }] }),
+      });
+      const j = await r.json();
+      const text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+      return text ? { ekran: text } : { error: j?.error?.message || "Ekran okunamadı" };
     }
     case "start_timer": {
       const ms = ((+args.minutes || 0) * 60 + (+args.seconds || 0)) * 1000;
