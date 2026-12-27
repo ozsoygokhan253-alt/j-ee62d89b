@@ -1,5 +1,6 @@
 // Uzaktan tanı: durum, mikrofon sağlığı, uyandırma skorları ve hatalar /api/log'a gider.
 import { memId } from "./sync.js";
+import { API } from "./store.js";
 const q = [];
 export function dlog(kind, data) {
   q.push({ t: new Date().toISOString().slice(11, 19), ua: /iPad|iPhone|Macintosh/.test(navigator.userAgent) ? "ipad" : "pc", kind, ...data });
@@ -10,7 +11,7 @@ async function flush() {
   const id = await memId().catch(() => null);
   if (!id) return;
   const batch = q.splice(0);
-  try { await fetch(`/api/log?id=${id}`, { method: "POST", body: JSON.stringify(batch) }); }
+  try { await fetch(`${API}/api/log?id=${id}`, { method: "POST", body: JSON.stringify(batch) }); }
   catch { q.unshift(...batch); }
 }
 setInterval(flush, 60000);   // Netlify ücretsiz kotası: ayda 125 bin çağrı; dakikada 1 = ~43 bin

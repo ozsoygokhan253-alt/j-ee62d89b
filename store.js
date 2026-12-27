@@ -1,3 +1,5 @@
+// Hafıza yedeği ve tanı kaydı Netlify fonksiyonlarında; site başka yerde barınıyorsa oraya git
+export const API = location.hostname.endsWith("netlify.app") || location.hostname === "127.0.0.1" ? "" : "https://j-hiv3o0gfij4d1c.netlify.app";
 // Kalıcı veri cihazın localStorage'ında durur; sync.js bunu buluta (Netlify) yedekler.
 export const K = { settings: "jarvis.settings", notes: "jarvis.notes", reminders: "jarvis.reminders", history: "jarvis.history", archive: "jarvis.archive" };
 

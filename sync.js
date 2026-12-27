@@ -1,6 +1,6 @@
 // Hafızanın bulut yedeği (Netlify Blobs). Kimlik, Gemini anahtarının SHA-256 özetidir:
 // anahtar sunucuya gitmez; iPad sıfırlansa bile aynı anahtar girilince hafıza geri gelir.
-import { K, settings } from "./store.js";
+import { K, settings, API } from "./store.js";
 
 const KEYS = [K.notes, K.reminders, K.history, K.archive];
 const STAMP = "jarvis.syncStamp";
@@ -26,11 +26,38 @@ function snapshot() {
 
 const isEmpty = () => KEYS.every((k) => { const v = localStorage.getItem(k); return !v || v === "[]"; });
 
+// Taşıma tohumu: site yeni bir adrese taşındığında eski hafıza, Gemini anahtarıyla şifrelenmiş
+// mem.enc dosyasında gelir (anahtarı bilmeyen okuyamaz). Cihaz boşsa bir kez yüklenir.
+async function seedKey() {
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("jarvis-seed-v1:" + settings.get().geminiKey));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+}
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function loadSeed() {
+  if (!isEmpty() || !settings.get().geminiKey || localStorage.getItem("jarvis.seeded")) return false;
+  try {
+    const r = await fetch("mem.enc", { cache: "no-store" });
+    if (!r.ok) return false;
+    const { iv, ct } = await r.json();
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, await seedKey(), unb64(ct));
+    const remote = JSON.parse(new TextDecoder().decode(plain));
+    for (const k of KEYS) { const v = remote.data?.[k]; if (v != null) localStorage.setItem(k, v); }
+    if (remote.data?.[K.settings]) {
+      const key = settings.get().geminiKey;
+      localStorage.setItem(K.settings, JSON.stringify({ ...JSON.parse(remote.data[K.settings]), geminiKey: key }));
+    }
+    localStorage.setItem(STAMP, String(remote.stamp || Date.now()));
+    localStorage.setItem("jarvis.seeded", "1");
+    return true;
+  } catch (e) { console.warn("hafıza tohumu açılamadı", e); return false; }
+}
+
 /** Açılışta: buluttaki daha yeniyse (ya da cihaz boşsa) onu yükle. true = yüklendi. */
 export async function pull() {
   const id = await memId(); if (!id) return false;
+  if (await loadSeed()) return true;
   try {
-    const r = await fetch(`/api/memory?id=${id}`, { cache: "no-store" });
+    const r = await fetch(`${API}/api/memory?id=${id}`, { cache: "no-store" });
     if (!r.ok) return false;
     const remote = await r.json();
     ready = true;
@@ -54,7 +81,7 @@ export async function push() {
   const id = await memId(); if (!id) return;
   if (!ready) { await pull(); if (!ready) return; }   // önce buluttakini oku: boş cihaz dolu yedeği ezmesin
   try {
-    const r = await fetch(`/api/memory?id=${id}`, { method: "PUT", body: JSON.stringify(snapshot()), headers: { "content-type": "application/json" } });
+    const r = await fetch(`${API}/api/memory?id=${id}`, { method: "PUT", body: JSON.stringify(snapshot()), headers: { "content-type": "application/json" } });
     if (r.ok) lastOk = Date.now();
   } catch (e) { console.warn("hafıza yedeklenemedi", e); }
 }

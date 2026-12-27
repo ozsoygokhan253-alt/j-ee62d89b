@@ -5,7 +5,7 @@ import { settings } from "./store.js";
 const CLIENT_ID = "8cb4a5fc850f494196d6c98bad5692ca";
 const SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing";
 const KEY = "jarvis.spotify";
-const redirect = () => location.origin + "/";
+const redirect = () => location.origin + location.pathname.replace(/[^/]*$/, "");   // GitHub Pages alt klasörü dahil
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } };
 const save = (v) => localStorage.setItem(KEY, JSON.stringify(v));
 
