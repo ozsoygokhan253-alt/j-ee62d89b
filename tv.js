@@ -11,6 +11,11 @@ const norm = (t) => String(t || "").toLocaleLowerCase("tr").trim();
 const load = () => { try { return JSON.parse(localStorage.getItem("jarvis.st") || "null"); } catch { return null; } };
 const save = (c) => localStorage.setItem("jarvis.st", JSON.stringify(c));
 export const hasTvLogin = () => !!load()?.refreshToken;
+// Giriş hiç kullanılmasa da düşmesin diye günde birkaç kez tazelenir; ilk açılışta PC'den devralınır
+export function tvKeepAlive() {
+  const tick = () => token().catch(() => {});
+  setTimeout(tick, 8000); setInterval(tick, 3 * 3600e3);
+}
 
 let refreshing = null;
 async function token() {
@@ -21,7 +26,7 @@ async function token() {
     if (!r?.refreshToken) return null;
     c = r; save(c);
   }
-  if (Date.now() < new Date(c.expires).getTime() - 120000) return c.accessToken;
+  if (Date.now() < new Date(c.expires).getTime() - 6 * 3600e3) return c.accessToken;
   refreshing ||= (async () => {
     const r = await fetch(`${API}/oauth/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "refresh_token", client_id: CLIENT_ID, refresh_token: c.refreshToken }) });
