@@ -16,7 +16,7 @@ function loadOrt() {
 }
 
 export class WakeWord {
-  constructor({ onWake, threshold = 0.5 }) { this.onWake = onWake; this.th = threshold; this.paused = false; this.last = 0; }
+  constructor({ onWake, threshold = 0.35 }) { this.onWake = onWake; this.th = threshold; this.paused = false; this.last = 0; }
   async init() {
     const ort = await loadOrt();
     ort.env.wasm.wasmPaths = new URL("wake/", location.href).href;
@@ -34,6 +34,7 @@ export class WakeWord {
     this.oww.run().then((s) => {
       if (s === null || this.paused) return;
       if (s > (this.peak || 0)) this.peak = s;
+      if (s > 0.15) window.__dlog?.("skor", { s: +s.toFixed(3) });
       if (s > this.th && Date.now() - this.last > 2000) { this.last = Date.now(); this.paused = true; this.onWake(); }
     }).catch((e) => console.warn("wake", e));
   }

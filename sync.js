@@ -6,7 +6,7 @@ const KEYS = [K.notes, K.reminders, K.history, K.archive];
 const STAMP = "jarvis.syncStamp";
 let timer = null, idCache = null, ready = false;   // ready: bu oturumda buluttaki hal en az bir kez okundu
 
-async function memId() {
+export async function memId() {
   const key = settings.get().geminiKey;
   if (!key) return null;
   if (idCache?.key === key) return idCache.id;

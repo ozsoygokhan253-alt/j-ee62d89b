@@ -4,6 +4,7 @@ import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
 import { Ear, supported as earSupported } from "./listen.js";
 import { WakeWord } from "./wake.js";
 import { micHealth, repairMic, holdMic, micIsHeld, getMic } from "./live.js";
+import { dlog } from "./diag.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
 import { LiveSession, initAudio } from "./live.js";
 import { pull as pullMemory } from "./sync.js";
@@ -179,8 +180,9 @@ async function startLive(text) {
 let localWake = false, wakeObj = null;
 // Mikrofon gözcüsü: kare gelmiyorsa onar, durumu Sistem panelinde göster
 setInterval(async () => {
-  if (!localWake || micIsHeld()) return;
+  if (!localWake || micIsHeld()) { dlog("durum", { localWake, held: micIsHeld(), music: musicHold, status: $("status").textContent }); return; }
   const h = micHealth();
+  dlog("mic", { ...h, peak: +(wakeObj?.peak ?? 0).toFixed(3), wake: wakeObj?.paused ? "bekle" : "dinle", busy, live: !!live, status: $("status").textContent });
   if (h.fps < 5) await repairMic();
   const m = $("micdiag") || Object.assign(document.createElement("div"), { id: "micdiag" });
   if (!m.parentNode) $("sys").appendChild(m);
@@ -190,13 +192,13 @@ setInterval(async () => {
 async function startEar() {
   if (settings.get().liveMode !== false) {
     try {
-      state("idle", "Uyandırma kelimesi yükleniyor…");
+      state("idle", "Uyandırma kelimesi yükleniyor…"); dlog("wake", { stage: "basladi" });
       const w = new WakeWord({ onWake: () => {
         if (alarmRinging()) { stopAlarm(); idleOrHold(); return; }
-        startLive(null);
+        dlog("wake", { stage: "UYANDI" }); startLive(null);
       } });
       await Promise.race([w.init(), new Promise((_, rej) => setTimeout(() => rej(new Error("model 30 sn'de yüklenmedi")), 30000))]);
-      wakeObj = w;
+      wakeObj = w; dlog("wake", { stage: "hazir" });
       ear = { pause: () => w.pause(), resume: () => { if (!busy && !live) w.resume(); } };
       localWake = true;
       idleOrHold();

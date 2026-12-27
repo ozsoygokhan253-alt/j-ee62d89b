@@ -46,6 +46,7 @@ export function renderReminders() {
   $("reminders").querySelector(".body").innerHTML = list.map((r) => `<span class="when">${when(r.at)}</span> ${escapeHtml(r.text)}`).join("<br>");
 }
 
-export function setSys(text) { $("sys").querySelector(".body").innerHTML = text; }
+export function setSys(text) {
+  try { window.__dlog?.("sys", { msg: String(text).replace(/<[^>]+>/g, " ").slice(0, 300) }); } catch {} $("sys").querySelector(".body").innerHTML = text; }
 
 function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
