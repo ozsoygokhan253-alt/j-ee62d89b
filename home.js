@@ -13,8 +13,39 @@ async function devices() {
   return cache;
 }
 export async function deviceDump() { try { return (await devices()).map((d) => `${d.ad} [${d.swComp}] ${d.yetenek.filter((c) => !/^(healthCheck|refresh|ocf|execute)/.test(c)).slice(0, 6).join(",")}`).join(" | ").slice(0, 600); } catch (e) { return "hata: " + e.message; } }
-async function find(name) {
+// Günlük adlar → cihaz adında/türünde aranacak kelimeler
+const ALIAS = [
+  [/soba|isitici|heater|ufo|kalorifer/, /soba|isitici|heater|ufo|radiator|kalorifer|heat|sonoff|ewelink|switch|priz|plug/],
+  [/klima|air ?con|ac\b/, /klima|air ?con|conditioner|ac\b|switchbot|midea|bosch/],
+  [/tv|televizyon/, /tv|televizyon|samsung|qled|oled|crystal/],
+  [/lamba|isik|ampul/, /lamba|isik|ampul|light|bulb|lamp/],
+];
+const LS = "jarvis.homeAlias";
+export async function find(name) {
   const l = await devices(), k = norm(name);
+  if (!k) return null;
+  // Daha önce bu ad için doğru bulunan cihaz
+  const mem = JSON.parse(localStorage.getItem(LS) || "{}");
+  if (mem[k]) { const d = l.find((x) => x.id === mem[k]); if (d) return d; }
+  const d = find0(l, k);
+  if (d) { mem[k] = d.id; localStorage.setItem(LS, JSON.stringify(mem)); }
+  return d;
+}
+function find0(l, k) {
+  const direct = find1(l, k);
+  if (direct) return direct;
+  for (const [a, b] of ALIAS) if (a.test(k)) {
+    const c = l.filter((d) => b.test(norm(d.ad + " " + d.tip)) && !/tv|televizyon/.test(norm(d.ad + " " + d.tip)) === !/tv|televizyon/.test(k));
+    if (c.length) return c.find((d) => d.yetenek.includes("switch")) || c[0];
+  }
+  // Soba/ısıtıcı gibi tek düğmeli cihaz: TV dışında aç/kapalı olan tek cihaz varsa o
+  if (/soba|isitici|ufo/.test(k)) {
+    const sw = l.filter((d) => d.yetenek.includes("switch") && !d.yetenek.some((c) => /^(tvChannel|samsungvd|mediaInputSource|audioVolume)/.test(c)));
+    if (sw.length === 1) return sw[0];
+  }
+  return null;
+}
+function find1(l, k) {
   const words = k.split(" ").filter((w) => w.length > 2);
   return l.find((d) => norm(d.ad) === k) || l.find((d) => norm(d.ad).includes(k) || k.includes(norm(d.ad)))
     || l.map((d) => [words.filter((w) => norm(d.ad + " " + d.tip).includes(w)).length, d]).filter(([n]) => n).sort((a, b) => b[0] - a[0])[0]?.[1] || null;
@@ -35,11 +66,11 @@ async function status(d) {
     hava_kalitesi: v("airQualitySensor", "airQuality") ?? v("dustSensor", "fineDustLevel"), pm25: v("fineDustSensor", "fineDustLevel"), nem: v("relativeHumidityMeasurement", "humidity"),
     guc_w: v("powerMeter", "power"), mod: v("airConditionerMode", "airConditionerMode") ?? v("airPurifierFanMode", "airPurifierFanMode") ?? v("thermostatMode", "thermostatMode") };
 }
-export async function homeControl({ op, device, value }) {
+export async function homeControl({ op, device, value, deviceId }) {
   try {
     if (["auto", "night", "humidify", "humidity", "oscillation"].includes(op)) return await dyson(op, value);
     if (op === "list") return { dyson: "Dyson hava temizleyici + nemlendirici (bilgisayar açıkken)", cihazlar: (await devices()).map((d) => ({ ad: d.ad, tur: d.tip, yapabildikleri: d.yetenek.filter((c) => !/^(healthCheck|refresh|ocf|execute|custom\.|samsungvd\.|samsungce\.)/.test(c)).slice(0, 8) })) };
-    const d = await find(device);
+    const d = (deviceId && (await devices()).find((x) => x.id === deviceId)) || await find(device);
     if (/dyson|temizleyic|nemlendir|aritic|arıtıc|purifier/i.test(String(device)) && !d) return await dyson(op, value);
     if (!d) return { error: `"${device}" adında bir cihaz bulamadım`, cihazlar: (await devices()).map((x) => x.ad) };
     const has = (c) => d.yetenek.includes(c);

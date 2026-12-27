@@ -440,6 +440,13 @@ export async function runTool(name, args, key, model, onEvent) {
       const t = new Date(args.time);
       if (isNaN(t)) return { error: "Geçersiz zaman" };
       const act = { target: args.target, device: args.device || "", op: args.op, value: args.value ?? null };
+      // Cihazı şimdiden bul: zamanı gelince ad yüzünden ıskalamasın
+      if (args.target !== "tv" && !/dyson|temizleyic|nemlendir/i.test(act.device)) {
+        const hm = await import("./home.js");
+        const d = await hm.find(act.device).catch(() => null);
+        if (!d) { const l = await hm.homeControl({ op: "list" }); return { error: `"${act.device}" adında cihaz bulamadım; aşağıdaki listeden doğru adla tekrar kur`, cihazlar: l.cihazlar?.map((x) => x.ad) }; }
+        act.deviceId = d.id;
+      }
       const ad = args.target === "tv" ? "Televizyon" : (args.device || "cihaz");
       const OPS = { on: "aç", off: "kapat", temperature: `${args.value} dereceye ayarla`, level: `seviye ${args.value}`, mode: `${args.value} moduna al`, volume: `ses ${args.value}`, app: `${args.value} aç`, channel: `kanal ${args.value}` };
       const text = `${ad}: ${OPS[args.op] || args.op}`;

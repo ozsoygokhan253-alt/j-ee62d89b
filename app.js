@@ -347,7 +347,7 @@ async function checkSchedule() {
         let res;
         try {
           if (r.act.target === "tv") res = await (await import("./tv.js")).tvControl(r.act.op, r.act.value);
-          else res = await (await import("./home.js")).homeControl({ op: r.act.op, device: r.act.device, value: r.act.value });
+          else res = await (await import("./home.js")).homeControl({ op: r.act.op, device: r.act.device, value: r.act.value, deviceId: r.act.deviceId });
         } catch (e) { res = { error: e.message }; }
         dlog("zamanli_cihaz", { text: r.text, sonuc: JSON.stringify(res).slice(0, 200) });
         const msg = res?.error ? `Efendim, zamanlı komut çalışmadı: ${r.text}. ${res.error}` : `Efendim, zamanlı komut: ${r.text}, tamam.`;
