@@ -175,6 +175,14 @@ async function getWeather(city, days = 3) {
 }
 
 const ESPN = "https://site.web.api.espn.com/apis/site/v2/sports/soccer";
+// ESPN Türk takımlarını İngilizce yazımla veriyor; ekranda ve seste doğru görünsün
+const TR_NAMES = { "Besiktas": "Beşiktaş", "Fenerbahce": "Fenerbahçe", "Caykur Rizespor": "Çaykur Rizespor", "Istanbul Basaksehir": "Başakşehir",
+  "Eyupspor": "Eyüpspor", "Goztepe": "Göztepe", "Genclerbirligi": "Gençlerbirliği", "Kasimpasa": "Kasımpaşa", "Erzurum BB": "Erzurumspor",
+  "Amed SFK": "Amedspor", "Corum FK": "Çorum FK", "Karagumruk": "Karagümrük", "Fatih Karagumruk": "Karagümrük", "Antalyaspor": "Antalyaspor",
+  "Sivasspor": "Sivasspor", "Hatayspor": "Hatayspor", "Bodrumspor": "Bodrumspor", "Adana Demirspor": "Adana Demirspor", "Kayserispor": "Kayserispor",
+  "Istanbulspor": "İstanbulspor", "Umraniyespor": "Ümraniyespor", "Bandirmaspor": "Bandırmaspor", "Manisa FK": "Manisa FK", "Igdir FK": "Iğdır FK",
+  "Turkey": "Türkiye", "Germany": "Almanya", "Spain": "İspanya", "England": "İngiltere", "France": "Fransa", "Italy": "İtalya", "Netherlands": "Hollanda" };
+export const trTeam = (n) => TR_NAMES[n] || n;
 const ESPN_SEARCH_LEAGUES = ["tur.1", "tur.2", "eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "por.1", "ned.1"];
 const ESPN_CUPS = ["uefa.champions", "uefa.europa", "uefa.europa.conf", "tur.cup", "fifa.world", "uefa.nations", "fifa.worldq.uefa"];
 const normName = (x) => String(x || "").toLocaleLowerCase("tr").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(sk|fk|jk|fc|cf|ac)\b/g, "").replace(/[^a-z0-9]/g, "");
@@ -197,24 +205,26 @@ function espnEvent(e) {
   const c = e.competitions?.[0] || {};
   const teams = (c.competitors || []).sort((a, b) => (a.homeAway === "home" ? -1 : 1));
   const sc = (x) => (typeof x.score === "object" ? x.score?.displayValue : x.score);
-  return { mac: teams.map((x) => x.team?.displayName).join(" - "), skor: teams.every((x) => sc(x) != null) ? teams.map(sc).join("-") : null,
+  const side = (x) => x && { ad: trTeam(x.team?.displayName), logo: x.team?.logos?.[0]?.href || x.team?.logo || "", skor: sc(x) ?? null };
+  return { ev: side(teams[0]), dep: side(teams[1]), bitti: !!c.status?.type?.completed, canli_mi: c.status?.type?.state === "in", dakika: c.status?.displayClock,
+    mac: teams.map((x) => trTeam(x.team?.displayName)).join(" - "), skor: teams.every((x) => sc(x) != null) ? teams.map(sc).join("-") : null,
     durum: c.status?.type?.description, turnuva: e.league?.name || e.season?.displayName, tarih_tr: trTime(e.date), iso: e.date };
 }
 export async function espnFootball(team) {
   const t = await espnFindTeam(team);
   if (!t) return null;
-  const leagues = [t.league, ...ESPN_CUPS];
-  const all = (await Promise.all(leagues.flatMap((l) => [
-    getJSON(`${ESPN}/${l}/teams/${t.id}/schedule`).then((d) => d.events || []).catch(() => []),
-    getJSON(`${ESPN}/${l}/teams/${t.id}/schedule?fixture=true`).then((d) => d.events || []).catch(() => []),
-  ]))).flat();
+  // "all": takımın tüm turnuvalardaki maçları tek istekte (geçmiş + fikstür)
+  const all = (await Promise.all([
+    getJSON(`${ESPN}/all/teams/${t.id}/schedule`).then((d) => d.events || []).catch(() => []),
+    getJSON(`${ESPN}/all/teams/${t.id}/schedule?fixture=true`).then((d) => d.events || []).catch(() => []),
+  ])).flat();
   const seen = new Set(); const ev = all.filter((e) => !seen.has(e.id) && seen.add(e.id)).sort((a, b) => a.date.localeCompare(b.date));
   const now = Date.now();
   const past = ev.filter((e) => e.competitions?.[0]?.status?.type?.completed);
   const live = ev.filter((e) => e.competitions?.[0]?.status?.type?.state === "in");
   const next = ev.filter((e) => new Date(e.date) > now && !e.competitions?.[0]?.status?.type?.completed);
-  return { takim: t.displayName, canli: live.map(espnEvent), son_maclar: past.slice(-4).reverse().map(espnEvent), siradaki_maclar: next.slice(0, 4).map(espnEvent),
-    not: "Saatler Türkiye saatidir. Takım adları İngilizce yazımla gelir." };
+  return { takim: trTeam(t.displayName), logo: t.logos?.[0]?.href || "", lig: Object.keys(ESPN_LEAGUES).find((k) => ESPN_LEAGUES[k] === t.league) || "super_lig", canli: live.map(espnEvent), son_maclar: past.slice(-4).reverse().map(espnEvent), siradaki_maclar: next.slice(0, 4).map(espnEvent),
+    not: "Saatler Türkiye saatidir." };
 }
 // Bugünün (veya verilen günün) maçları ve canlı skorlar
 export async function matchesOn(league = "super_lig", date) {
@@ -224,9 +234,23 @@ export async function matchesOn(league = "super_lig", date) {
   return { lig: j.leagues?.[0]?.name, maclar: (j.events || []).map(espnEvent), not: (j.events || []).length ? undefined : "Bu tarihte maç yok." };
 }
 
-async function football(team) {
+export async function football(team) {
   const e = await espnFootball(team).catch(() => null);
-  if (e) return e;
+  if (e) {
+    // ESPN'de Türkiye Kupası yok: TheSportsDB'deki son maç daha yeniyse ekle
+    try {
+      const SDB = "https://www.thesportsdb.com/api/v1/json/123";
+      const t = (await getJSON(`${SDB}/searchteams.php?t=${encodeURIComponent(team)}`)).teams?.find((x) => x.strSport === "Soccer");
+      const last = t && (await getJSON(`${SDB}/eventslast.php?id=${t.idTeam}`)).results?.[0];
+      const iso = last && new Date((last.strTimestamp || `${last.dateEvent}T${last.strTime || "00:00:00"}`) + (/Z$|[+-]\d\d/.test(last.strTimestamp || "") ? "" : "Z")).toISOString();
+      if (last && last.intHomeScore != null && (!e.son_maclar[0] || iso > e.son_maclar[0].iso)) {
+        e.son_maclar.unshift({ mac: `${last.strHomeTeam} - ${last.strAwayTeam}`, skor: `${last.intHomeScore}-${last.intAwayScore}`, durum: "Full Time", turnuva: last.strLeague, tarih_tr: trTime(iso), iso,
+          ev: { ad: last.strHomeTeam, skor: last.intHomeScore }, dep: { ad: last.strAwayTeam, skor: last.intAwayScore }, bitti: true });
+        e.son_maclar = e.son_maclar.slice(0, 4);
+      }
+    } catch {}
+    return e;
+  }
   const SDB = "https://www.thesportsdb.com/api/v1/json/123";
   const t = (await getJSON(`${SDB}/searchteams.php?t=${encodeURIComponent(team)}`)).teams?.find((x) => x.strSport === "Soccer");
   if (!t) return { error: "Takım bulunamadı" };
@@ -248,7 +272,7 @@ export async function leagueTable(league = "super_lig") {
     grup: ch.name,
     tablo: (ch.standings?.entries || []).map((e) => {
       const st = Object.fromEntries((e.stats || []).map((s) => [s.name, s.value]));
-      return { sira: st.rank, takim: e.team.displayName, puan: st.points, oynanan: st.gamesPlayed, g: st.wins, b: st.ties, m: st.losses, averaj: st.pointDifferential };
+      return { sira: st.rank, takim: trTeam(e.team.displayName), puan: st.points, oynanan: st.gamesPlayed, g: st.wins, b: st.ties, m: st.losses, averaj: st.pointDifferential };
     }).sort((a, b) => a.sira - b.sira),
   }));
   return { lig: d.name, sezon: d.seasons?.[0]?.displayName, gruplar: groups, not: "Takım adları İngilizce yazımla (Fenerbahce = Fenerbahçe, Besiktas = Beşiktaş)." };

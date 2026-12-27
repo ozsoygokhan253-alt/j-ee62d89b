@@ -1,4 +1,4 @@
-import { leagueTable } from "./brain.js";
+import { leagueTable, football } from "./brain.js";
 // Ekranlar: ana HUD + futbol, haber, hava, piyasa, hafıza, müzik (Spotify), fotoğraf çerçevesi, gece saati.
 // Kaydırarak ya da Jarvis'e söyleyerek (show_screen) geçilir; geçişte tek bir "tarama" animasyonu oynar.
 import { settings, notes, reminders } from "./store.js";
@@ -92,59 +92,40 @@ const matchTime = (e) => { const s = e.strTimestamp; if (s) return new Date(/Z$|
 loaders.futbol = async () => {
   const el = $("s-futbol").querySelector(".content");
   const name = settings.get().team || "Galatasaray";
-  if (!teamCache || teamCache.q !== name) {
-    const t = (await getJSON(`${TSDB}/searchteams.php?t=${encodeURIComponent(name)}`)).teams?.find((x) => x.strSport === "Soccer");
-    if (!t) { el.innerHTML = `<p class="empty">“${esc(name)}” adında bir takım bulamadım. Ayarlardan takım adını değiştir.</p>`; return; }
-    teamCache = { q: name, t };
-  }
-  const t = teamCache.t;
-  const [last, next, league] = await Promise.all([
-    getJSON(`${TSDB}/eventslast.php?id=${t.idTeam}`).then((j) => j.results || []).catch(() => []),
-    getJSON(`${TSDB}/eventsnext.php?id=${t.idTeam}`).then((j) => j.events || []).catch(() => []),
-    getJSON(`${TSDB}/lookupleague.php?id=${t.idLeague}`).then((j) => j.leagues?.[0]).catch(() => null),
-  ]);
-  // Tam puan durumu ESPN'den (TheSportsDB ücretsizde sadece ilk 5'i veriyor); takımın çevresindeki 7 sıra
-  const ESPN_BY_TSDB = { 4339: "super_lig", 4676: "1_lig", 4328: "premier_league", 4335: "la_liga", 4332: "serie_a", 4331: "bundesliga", 4334: "ligue_1" };
-  const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i").replace(/[^a-z0-9]/g, "");
-  let table = [];
-  if (ESPN_BY_TSDB[t.idLeague]) {
-    const full = await leagueTable(ESPN_BY_TSDB[t.idLeague]).then((d) => d.gruplar?.[0]?.tablo || []).catch(() => []);
-    const me = norm(t.strTeam).replace(/sk$|fk$|jk$/, "");
-    const i = Math.max(0, full.findIndex((r) => norm(r.takim).includes(me) || me.includes(norm(r.takim))));
-    const from = Math.max(0, Math.min(i - 3, full.length - 7));
-    table = full.slice(from, from + 7).map((r) => ({ intRank: r.sira, strTeam: r.takim, intPoints: r.puan, intPlayed: r.oynanan, me: full.indexOf(r) === i }));
-  }
-  // Rakip arması için takım bilgisi
-  const nx = next[0];
-  let oppBadge = "";
-  if (nx) {
-    const oppId = nx.idHomeTeam === t.idTeam ? nx.idAwayTeam : nx.idHomeTeam;
-    oppBadge = await getJSON(`${TSDB}/lookupteam.php?id=${oppId}`).then((j) => j.teams?.[0]?.strBadge || "").catch(() => "");
-  }
-  $("s-futbol").querySelector(".meta").textContent = league?.strLeagueAlternate?.split(",")[0] || t.strLeague || "";
+  const r = await football(name).catch(() => null);
+  if (!r?.son_maclar) { el.innerHTML = `<p class="empty">“${esc(name)}” adında bir takım bulamadım. Ayarlardan takım adını değiştir.</p>`; return; }
+  const me = normTeam(r.takim);
+  const nx = r.canli?.[0] || r.siradaki_maclar?.[0];
+  $("s-futbol").querySelector(".meta").textContent = nx?.turnuva || r.son_maclar?.[0]?.turnuva || "";
+  const logo = (x) => (x?.logo ? `<img src="${esc(x.logo)}" alt="" onerror="this.remove()">` : "");
   let nextHtml = `<p class="empty">Takvimde yaklaşan maç yok.</p>`;
   if (nx) {
-    const ms = matchTime(nx) - Date.now(), d = Math.floor(ms / 864e5), h = Math.floor((ms % 864e5) / 36e5), m = Math.floor((ms % 36e5) / 6e4);
-    const [cd, cdu] = ms <= 0 ? ["Canlı", "maç başladı"] : d > 0 ? [`${d}g ${h}s`, "maça kalan"] : [`${h}:${String(m).padStart(2, "0")}`, "saat kaldı"];
-    const homeIsUs = nx.idHomeTeam === t.idTeam;
-    const badge = (us) => (us ? t.strBadge : oppBadge);
+    const ms = new Date(nx.iso) - Date.now(), d = Math.floor(ms / 864e5), h = Math.floor((ms % 864e5) / 36e5), m = Math.floor((ms % 36e5) / 6e4);
+    const [cd, cdu] = nx.canli_mi ? [`${nx.ev.skor ?? 0}–${nx.dep.skor ?? 0}`, `canlı · ${esc(nx.dakika || "")}`]
+      : ms <= 0 ? ["Şimdi", "maç başlıyor"] : d > 0 ? [`${d}g ${h}s`, "maça kalan"] : [`${h}:${String(m).padStart(2, "0")}`, "saat kaldı"];
     nextHtml = `<div class="fx-next">
-      <div class="fx-team">${badge(homeIsUs) ? `<img src="${esc(badge(homeIsUs))}/small" alt="" onerror="this.remove()">` : ""}<div class="n">${esc(nx.strHomeTeam)}</div></div>
-      <div class="fx-mid"><div class="cd">${cd}</div><div class="cdu">${cdu}</div><div class="when">${fmtDay(matchTime(nx), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</div></div>
-      <div class="fx-team away">${badge(!homeIsUs) ? `<img src="${esc(badge(!homeIsUs))}/small" alt="" onerror="this.remove()">` : ""}<div class="n">${esc(nx.strAwayTeam)}</div></div>
+      <div class="fx-team">${logo(nx.ev)}<div class="n">${esc(nx.ev?.ad || "")}</div></div>
+      <div class="fx-mid"><div class="cd">${cd}</div><div class="cdu">${cdu}</div><div class="when">${esc(nx.tarih_tr)}</div></div>
+      <div class="fx-team away">${logo(nx.dep)}<div class="n">${esc(nx.dep?.ad || "")}</div></div>
     </div>`;
   }
   const res = (e) => {
-    const home = e.idHomeTeam === t.idTeam, gf = +(home ? e.intHomeScore : e.intAwayScore), ga = +(home ? e.intAwayScore : e.intHomeScore);
-    const r = gf > ga ? "G" : gf < ga ? "M" : "B";
-    return `<div class="item"><span class="res ${r}">${r}</span><span>${esc(e.strHomeTeam)} <span class="score">${e.intHomeScore ?? "–"}–${e.intAwayScore ?? "–"}</span> ${esc(e.strAwayTeam)}</span><small>${fmtDay(matchTime(e), { day: "numeric", month: "short" })}</small></div>`;
+    const home = normTeam(e.ev?.ad) === me, gf = +(home ? e.ev?.skor : e.dep?.skor), ga = +(home ? e.dep?.skor : e.ev?.skor);
+    const k = gf > ga ? "G" : gf < ga ? "M" : "B";
+    return `<div class="item"><span class="res ${k}">${k}</span><span>${esc(e.ev?.ad || "")} <span class="score">${e.ev?.skor ?? "–"}–${e.dep?.skor ?? "–"}</span> ${esc(e.dep?.ad || "")}</span><small>${esc(e.tarih_tr.split(" ").slice(0, 2).join(" "))}</small></div>`;
   };
+  // Puan durumu: takımın çevresindeki 7 sıra
+  const full = await leagueTable(r.lig).then((d) => d.gruplar?.[0]?.tablo || []).catch(() => []);
+  const i = Math.max(0, full.findIndex((x) => normTeam(x.takim) === me));
+  const from = Math.max(0, Math.min(i - 3, full.length - 7));
+  const table = full.slice(from, from + 7);
   el.innerHTML = `${nextHtml}
     <div class="two">
-      <div><p class="lbl">Son maç${last.length > 1 ? "lar" : ""}</p><div class="list">${last.slice(0, 5).map(res).join("") || '<p class="empty">Veri yok.</p>'}</div></div>
-      ${table.length ? `<div><p class="lbl">Puan durumu</p><div class="list">${table.map((r) => `<div class="item ${r.me ? "me" : ""}"><span class="res">${r.intRank}</span><span>${esc(r.strTeam)}</span><small>${r.intPoints} puan, ${r.intPlayed} maç</small></div>`).join("")}</div></div>` : ""}
+      <div><p class="lbl">Son maçlar</p><div class="list">${(r.son_maclar || []).map(res).join("") || '<p class="empty">Veri yok.</p>'}</div></div>
+      ${table.length ? `<div><p class="lbl">Puan durumu</p><div class="list">${table.map((x) => `<div class="item ${normTeam(x.takim) === me ? "me" : ""}"><span class="res">${x.sira}</span><span>${esc(x.takim)}</span><small>${x.puan} puan, ${x.oynanan} maç</small></div>`).join("")}</div></div>` : ""}
     </div>`;
 };
+const normTeam = (x) => String(x || "").toLocaleLowerCase("tr").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
 
 // ───────── Haberler: öne çıkan + başlık listesi, 10 sn'de bir sıradaki ─────────
 let newsTimer = null, newsIdx = 0, newsItems = [];
