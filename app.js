@@ -43,6 +43,14 @@ ui.showScreen = (id) => go(id);
 // iOS'ta mikrofon açılınca/yeniden açılınca diğer uygulamaların sesi (Spotify) durur ve
 // Spotify çalınca Jarvis'in sesi kesilir. Bu yüzden: önce Jarvis konuşur, oturum kapanır, sonra müzik başlar.
 let pendingPlay = null;
+let endAfter = false;
+// Kısa bir teşekkür/veda cümlesi: cevaptan sonra dinlemeyi bırak
+function isGoodbye(t) {
+  const s = String(t).toLocaleLowerCase("tr").replace(/[.,!?]/g, " ").trim();
+  if (s.split(/\s+/).length > 5) return false;
+  return /(teşekkür|tesekkur|sağ ?ol|sagol|eyvallah|tamamdır|görüşürüz|kapat|bu kadar|iyi geceler|hoşça kal|sağlıcakla)/.test(s);
+}     // "teşekkürler" denince veda edip dinlemeyi bırak
+ui.endConversation = () => { endAfter = true; };
 ui.playMusic = async (q, type) => {
   const f = await spotify.findMusic(q, type);
   if (!f) return null;
@@ -144,7 +152,7 @@ async function handle(text, { follow = true } = {}) {
 async function startLive(text) {
   if (live || busy) return;
   if (settings.get().liveMode === false) { if (text) return handle(text); ear?.resume(true); return; }
-  busy = true;
+  busy = true; endAfter = false;
   ear?.pause();
   stopSpeaking();
   duck(true);
@@ -153,10 +161,10 @@ async function startLive(text) {
   caption(text ? `“${text}”` : "", "");
   live = new LiveSession({
     onState: (st, label) => state(st, label),
-    onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); },
+    onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); if (isGoodbye(t)) endAfter = true; },
     onSaid: (t) => { $("reply").textContent = t; caption(undefined, t); },
     onChanged: () => renderReminders(),
-    onSpoke: () => { if (pendingPlay) live?.end(null); },
+    onSpoke: () => { if (pendingPlay || endAfter) live?.end(null); },
     onEnd: async (err) => {
       live = null;
       if (err) { console.warn(err); setSys(`Live hatası:<br><small>${err.message}</small>`); }

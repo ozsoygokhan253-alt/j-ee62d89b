@@ -60,7 +60,8 @@ Konuşma tarzı:
 - Ses tanıma kelimeleri yanlış yazabilir; en mantıklı anlamı tahmin et.
 
 Araçlar:
-- Güncel bilgi gerekiyorsa tahmin etme: hava için get_weather, maç ve skor için football, haber ve diğer güncel şeyler için web_search kullan.
+- Sahibi teşekkür edip ya da "sağ ol", "eyvallah", "görüşürüz", "bu kadar" deyip konuşmayı bitirirse MUTLAKA end_conversation aracını çağır, sonra tek kısa veda cümlesi söyle; "başka bir şey" diye soru sorma.
+- Güncel bilgi gerekiyorsa tahmin etme: hava için get_weather, maç ve skor için football, lig sıralaması/puan durumu için league_table, haber ve diğer güncel şeyler için web_search kullan.
 - Hafızan kalıcı. "Hatırla" denince, ya da sahibin hakkında kalıcı bir bilgi öğrenince (adı, işi, projeleri, tuttuğu takım, sevdiği/sevmediği şeyler, önemli tarihler) sormadan save_note ile kaydet. Aynı bilgiyi iki kez kaydetme.
 - "Geçen gün ne konuşmuştuk", "daha önce söylemiştim" gibi eski konuşmalar sorulursa ya da cevabı hatırlamıyorsan search_memory ile arşivde ara.
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
@@ -86,6 +87,10 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { city: { type: "STRING", description: "Şehir; boşsa sahibinin şehri" }, days: { type: "INTEGER", description: "Kaç günlük tahmin (1-7)" } } } },
     { name: "football", description: "Bir futbol takımının son ve sıradaki maçlarını (skor, tarih, rakip) verir.",
       parameters: { type: "OBJECT", properties: { team: { type: "STRING", description: "Takım adı, örn. Galatasaray, Real Madrid" } }, required: ["team"] } },
+    { name: "league_table", description: "Bir futbol liginin GÜNCEL puan durumunun tamamını verir (sıra, takım, puan, oynanan maç, galibiyet/beraberlik/mağlubiyet, averaj). 'Kaçıncı', 'puan durumu', 'lider kim' gibi sorularda kullan.",
+      parameters: { type: "OBJECT", properties: { league: { type: "STRING", enum: ["super_lig", "1_lig", "premier_league", "la_liga", "serie_a", "bundesliga", "ligue_1", "champions_league", "europa_league"], description: "Boşsa Süper Lig" } } } },
+    { name: "end_conversation", description: "Sahibi teşekkür edince, 'tamam', 'sağ ol', 'eyvallah', 'görüşürüz', 'kapat', 'bu kadar' gibi konuşmayı bitiren bir şey söyleyince çağır: kısa bir veda cümlesinden sonra Jarvis dinlemeyi bırakır ve tekrar 'Jarvis' denmesini bekler.",
+      parameters: { type: "OBJECT", properties: {} } },
     { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
       parameters: { type: "OBJECT", properties: { url: { type: "STRING" } }, required: ["url"] } },
     { name: "save_note", description: "Sahibi hakkında kalıcı bir notu hafızaya yazar.",
@@ -173,6 +178,23 @@ async function football(team) {
     note: "Saatler UTC olabilir; Türkiye saati için 3 saat ekle." };
 }
 
+// ESPN'in herkese açık puan durumu (anahtar gerektirmez, tarayıcıdan erişilebilir)
+const ESPN_LEAGUES = { super_lig: "tur.1", "1_lig": "tur.2", premier_league: "eng.1", la_liga: "esp.1", serie_a: "ita.1",
+  bundesliga: "ger.1", ligue_1: "fra.1", champions_league: "uefa.champions", europa_league: "uefa.europa" };
+export async function leagueTable(league = "super_lig") {
+  const slug = ESPN_LEAGUES[league] || "tur.1";
+  const path = `apis/v2/sports/soccer/${slug}/standings`;   // reklam engelleyiciler bazen site.api'yi engelliyor
+  const d = await getJSON(`https://site.web.api.espn.com/${path}`).catch(() => getJSON(`https://site.api.espn.com/${path}`));
+  const groups = (d.children || []).map((ch) => ({
+    grup: ch.name,
+    tablo: (ch.standings?.entries || []).map((e) => {
+      const st = Object.fromEntries((e.stats || []).map((s) => [s.name, s.value]));
+      return { sira: st.rank, takim: e.team.displayName, puan: st.points, oynanan: st.gamesPlayed, g: st.wins, b: st.ties, m: st.losses, averaj: st.pointDifferential };
+    }).sort((a, b) => a.sira - b.sira),
+  }));
+  return { lig: d.name, sezon: d.seasons?.[0]?.displayName, gruplar: groups, not: "Takım adları İngilizce yazımla (Fenerbahce = Fenerbahçe, Besiktas = Beşiktaş)." };
+}
+
 async function readPage(url) {
   const r = await fetch(`https://r.jina.ai/${url}`, { headers: { Accept: "text/plain" } });
   return r.ok ? { text: (await r.text()).slice(0, 6000) } : { error: `Sayfa okunamadı (${r.status})` };
@@ -183,6 +205,8 @@ export async function runTool(name, args, key, model, onEvent) {
     case "web_search": onEvent?.("search", args.query); return webSearch(args.query, key, model);
     case "get_weather": onEvent?.("search", "hava durumu"); return getWeather(args.city, args.days);
     case "football": onEvent?.("search", args.team); return football(args.team);
+    case "league_table": onEvent?.("search", "puan durumu"); return leagueTable(args.league);
+    case "end_conversation": ui.endConversation?.(); return { ok: true, not: "Kısa bir veda cümlesi söyle (örn. 'Rica ederim efendim'), soru sorma." };
     case "read_page": onEvent?.("search", "sayfa okunuyor"); return readPage(args.url);
     case "save_note": notes.add(args.text); onEvent?.("changed"); return { ok: true };
     case "search_memory": { const r = archive.search(args.query); return r.length ? { results: r.map((x) => ({ tarih: x.at.slice(0, 16), sahibi: x.u, jarvis: x.j })) } : { results: [], not: "Arşivde bulunamadı" }; }

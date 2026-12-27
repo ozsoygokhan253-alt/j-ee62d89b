@@ -1,3 +1,4 @@
+import { leagueTable } from "./brain.js";
 // Ekranlar: ana HUD + futbol, haber, hava, piyasa, hafıza, müzik (Spotify), fotoğraf çerçevesi, gece saati.
 // Kaydırarak ya da Jarvis'e söyleyerek (show_screen) geçilir; geçişte tek bir "tarama" animasyonu oynar.
 import { settings, notes, reminders } from "./store.js";
@@ -102,7 +103,17 @@ loaders.futbol = async () => {
     getJSON(`${TSDB}/eventsnext.php?id=${t.idTeam}`).then((j) => j.events || []).catch(() => []),
     getJSON(`${TSDB}/lookupleague.php?id=${t.idLeague}`).then((j) => j.leagues?.[0]).catch(() => null),
   ]);
-  const table = league?.strCurrentSeason ? await getJSON(`${TSDB}/lookuptable.php?l=${t.idLeague}&s=${league.strCurrentSeason}`).then((j) => j.table || []).catch(() => []) : [];
+  // Tam puan durumu ESPN'den (TheSportsDB ücretsizde sadece ilk 5'i veriyor); takımın çevresindeki 7 sıra
+  const ESPN_BY_TSDB = { 4339: "super_lig", 4676: "1_lig", 4328: "premier_league", 4335: "la_liga", 4332: "serie_a", 4331: "bundesliga", 4334: "ligue_1" };
+  const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i").replace(/[^a-z0-9]/g, "");
+  let table = [];
+  if (ESPN_BY_TSDB[t.idLeague]) {
+    const full = await leagueTable(ESPN_BY_TSDB[t.idLeague]).then((d) => d.gruplar?.[0]?.tablo || []).catch(() => []);
+    const me = norm(t.strTeam).replace(/sk$|fk$|jk$/, "");
+    const i = Math.max(0, full.findIndex((r) => norm(r.takim).includes(me) || me.includes(norm(r.takim))));
+    const from = Math.max(0, Math.min(i - 3, full.length - 7));
+    table = full.slice(from, from + 7).map((r) => ({ intRank: r.sira, strTeam: r.takim, intPoints: r.puan, intPlayed: r.oynanan, me: full.indexOf(r) === i }));
+  }
   // Rakip arması için takım bilgisi
   const nx = next[0];
   let oppBadge = "";
@@ -131,7 +142,7 @@ loaders.futbol = async () => {
   el.innerHTML = `${nextHtml}
     <div class="two">
       <div><p class="lbl">Son maç${last.length > 1 ? "lar" : ""}</p><div class="list">${last.slice(0, 5).map(res).join("") || '<p class="empty">Veri yok.</p>'}</div></div>
-      ${table.length ? `<div><p class="lbl">Puan durumu, ilk ${table.length}</p><div class="list">${table.map((r) => `<div class="item ${r.idTeam === t.idTeam ? "me" : ""}"><span class="res">${r.intRank}</span><span>${esc(r.strTeam)}</span><small>${r.intPoints} puan, ${r.intPlayed} maç</small></div>`).join("")}</div></div>` : ""}
+      ${table.length ? `<div><p class="lbl">Puan durumu</p><div class="list">${table.map((r) => `<div class="item ${r.me ? "me" : ""}"><span class="res">${r.intRank}</span><span>${esc(r.strTeam)}</span><small>${r.intPoints} puan, ${r.intPlayed} maç</small></div>`).join("")}</div></div>` : ""}
     </div>`;
 };
 
