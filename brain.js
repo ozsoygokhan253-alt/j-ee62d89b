@@ -64,6 +64,7 @@ Konuşma tarzı:
 Araçlar:
 - Zor soru (hesap, plan, karşılaştırma, teknik sorun, tavsiye) → deep_think; gelen cevabı kısaltmadan, doğal bir dille aktar. Beklerken tek kısa cümle söyleyebilirsin ("Bir düşüneyim efendim").
 - Televizyon: "televizyonu aç/kapat", "TV'de YouTube aç", "kanalı 5 yap", "TV'nin sesini kıs" → tv_control. TV kapatma onaysız yapılabilir.
+- Futbol videosu: "video yap/üret", "futbol videosu", "reels hazırla" → claude_code op=video (onay sorma, hemen başlat). Konu söylediyse task alanına yaz; söylemediyse boş bırak, Claude önce 3-4 haber önerir. Akış: Claude haberleri önerir → sen numaralı seçenekleri tek tek kısaca okuyup "hangisini yapalım?" diye sorarsın → seçimi op=reply ile iletirsin → Claude düz haber dilinde metni yazar → metni sahibine aynen okuyup onay sorarsın → "tamam/onaylıyorum" ya da düzeltmesini op=reply ile iletirsin → Claude sesi ve videoyu üretir. Claude ekranı/fareyi kullanacağı adım (CapCut) için izin isterse sahibine "bilgisayarı kullanacak, oyundaysan bekleyeyim mi?" diye sor. Seçimi asla sahibinin yerine yapma.
 - Claude Code: "Jarvis, X projesinde şunu yap/düzelt/ekle" → claude_code op=start. Başlatmadan ÖNCE proje adını ve görevi tek cümleyle tekrar edip sahibinden "evet" onayı al. Proje adı belirsizse op=list ile klasörleri öğren, en yakınını sor. Başladıktan sonra "başladı, bitince haber vereceğim" de; sonucu Jarvis kendisi duyurur. "İş ne durumda" → op=status. Claude bir soru sorduysa ya da seçim istediyse (ör. "hangi konuyu üretelim?") sahibinin cevabını op=reply ile, task alanına cevabı yazarak ilet (id vermezsen son iş devam eder); bunun için yeniden onay sorma.
 - Ekran: "ekranda ne yazıyor", "Claude ne yazdı oku", "bilgisayardaki hatayı açıkla" → read_screen. Okunacak metni doğal bir dille, kısaltmadan söyle.
 - Bilgisayar: "bilgisayarda/PC'de X aç", "bilgisayarın sesini kıs", "bilgisayarı kilitle" gibi isteklerde pc_control kullan. Kapatma (shutdown/restart), uyku ve uygulama kapatma (close_app) öncesinde sahibinden kısa bir onay al ("Emin misiniz efendim?"); kilitleme ve açma işlemleri onaysız yapılabilir. "Müziği aç" gibi bilgisayar belirtilmeyen müzik istekleri Spotify'a (iPad) gider.
@@ -124,7 +125,7 @@ export const TOOLS = [{
         op: { type: "STRING", enum: ["status", "on", "off", "volume", "volume_up", "volume_down", "mute", "unmute", "channel", "channel_up", "channel_down", "source", "app", "key"] },
         value: { type: "STRING" } }, required: ["op"] } },
     { name: "claude_code", description: "Sahibinin bilgisayarındaki bir proje klasöründe Claude Code'a (yapay zekâ yazılımcı) iş verir: kod yazma, hata düzeltme, dosya düzenleme, proje hakkında soru. Arka planda çalışır, bitince sonuç duyurulur. Bilgisayar açık olmalı.",
-      parameters: { type: "OBJECT", properties: { op: { type: "STRING", enum: ["start", "reply", "status", "list"] }, id: { type: "STRING", description: "reply için devam edilecek işin id'si (boşsa son iş)" }, project: { type: "STRING", description: "Masaüstündeki proje klasörünün adı, örn. fm27, futbol-icerik, jarvis" }, task: { type: "STRING", description: "Claude Code'a verilecek görev, ayrıntılı ve net (sahibinin söylediği gibi)" } }, required: ["op"] } },
+      parameters: { type: "OBJECT", properties: { op: { type: "STRING", enum: ["start", "reply", "status", "list", "video"] }, id: { type: "STRING", description: "reply için devam edilecek işin id'si (boşsa son iş)" }, project: { type: "STRING", description: "Masaüstündeki proje klasörünün adı, örn. fm27, Futbol animasyon, jarvis" }, task: { type: "STRING", description: "Claude Code'a verilecek görev, ayrıntılı ve net (sahibinin söylediği gibi)" } }, required: ["op"] } },
     { name: "read_screen", description: "Sahibinin bilgisayar ekranına bakar ve soruyu cevaplar: ekranda ne yazıyor, açık sohbeti/mesajı oku, hatayı açıkla, özetle. Bilgisayar açık olmalı.",
       parameters: { type: "OBJECT", properties: {
         question: { type: "STRING", description: "Ekranla ilgili ne isteniyor, örn. 'Claude'un son yazdığı mesajı oku' ya da 'ekranda ne var'" } }, required: ["question"] } },
@@ -382,7 +383,8 @@ export async function runTool(name, args, key, model, onEvent) {
     case "claude_code": {
       if (args.op === "list") return await pcCommand("claude_projects", {});
       if (args.op === "status") return await pcCommand("claude_status", {});
-      const r = args.op === "reply" ? await pcCommand("claude_reply", { id: args.id, message: args.task }, 20000)
+      const r = args.op === "video" ? await pcCommand("futbol_video", { konu: args.task || "" }, 20000)
+        : args.op === "reply" ? await pcCommand("claude_reply", { id: args.id, message: args.task }, 20000)
         : await pcCommand("claude_task", { project: args.project, task: args.task }, 20000);
       if (r.ok) ui.watchClaude?.(r.id, r.proje);
       return r.ok ? { ok: true, proje: r.proje, not: "Başladı. Bitince sonucu sen kendin duyuracaksın; şimdi kısaca 'başladı' de." } : r;
