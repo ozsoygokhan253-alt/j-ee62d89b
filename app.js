@@ -87,6 +87,21 @@ async function runPendingPlay() {
 }
 // Müzik çalarken "Jarvis" dinlemesi kapalı (açılırsa iOS müziği durdurur); küreye dokunarak konuşulur.
 let musicHold = false;
+// Claude Code işleri: bilgisayarda bitince Jarvis sonucu kendisi söyler
+const claudeJobs = new Map();
+ui.watchClaude = (id, proje) => { claudeJobs.set(id, proje); dlog("claude_is", { id, proje }); };
+setInterval(async () => {
+  if (!claudeJobs.size) return;
+  try {
+    const { pcCommand } = await import("./pc.js");
+    const r = await pcCommand("claude_status", {});
+    for (const j of r.isler || []) {
+      if (!claudeJobs.has(j.id) || j.durum === "calisiyor") continue;
+      claudeJobs.delete(j.id);
+      ui.announce(`[Duyuru] Bilgisayardaki Claude Code işi ${j.durum === "bitti" ? "bitti" : "hata verdi"} (proje: ${j.proje}, ${j.dakika} dk). Claude'un özeti: ${j.sonuc}\nBunu sahibine kısaca, doğal Türkçeyle söyle. Soru sorma.`);
+    }
+  } catch (e) { console.warn("claude durum", e); }
+}, 20000);
 // Arka planda hazırlanan cevaplar (derin düşünme): Jarvis boşa çıkınca kendisi söyler
 const announceQ = [];
 ui.announce = (prompt) => { announceQ.push(prompt); dlog("duyuru", { n: announceQ.length }); };
