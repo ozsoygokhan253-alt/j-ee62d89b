@@ -166,7 +166,7 @@ export class LiveSession {
     setTimeout(() => setLevel(rms * 4), Math.max(0, (at - ctx.currentTime) * 1000));   // küre Jarvis'in sesine tepki versin
     this.nextTime = at + buf.duration;
     this.sources.push(src);
-    src.onended = () => { this.sources = this.sources.filter((x) => x !== src); if (!this.sources.length) { this.cb.onState?.("listening", "Dinliyorum…"); this._armIdle(); } };
+    src.onended = () => { this.sources = this.sources.filter((x) => x !== src); if (!this.sources.length) { this.cb.onState?.("listening", "Dinliyorum…"); this._armIdle(); this.cb.onSpoke?.(); } };
     if (this.sources.length === 1) this.cb.onState?.("speaking", "Konuşuyorum");
     clearTimeout(this.idleTimer);
   }

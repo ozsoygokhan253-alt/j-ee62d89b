@@ -101,6 +101,23 @@ async function ensureDevice() {
 }
 
 /** Arayıp çalar. type: track | artist | album | playlist */
+export async function findMusic(query, type = "track") {
+  const types = type === "track" ? "track" : type;
+  const r = await api("search", { query: { q: query, type: types, limit: 5, market: "TR" } });
+  const item = r?.[types + "s"]?.items?.find(Boolean);
+  if (!item) return null;
+  const label = type === "track" ? `${item.name} – ${(item.artists || []).map((a) => a.name).join(", ")}` : item.name;
+  return { item, label, type };
+}
+
+export async function playFound({ item, type }) {
+  let dev;
+  try { dev = await ensureDevice(); }
+  catch (e) { if (!e.noDevice) throw e; location.href = item.uri; return; }
+  const body = type === "track" ? { uris: [item.uri] } : { context_uri: item.uri };
+  await api("me/player/play", { method: "PUT", body, query: dev.id ? { device_id: dev.id } : undefined });
+}
+
 export async function playSearch(query, type = "track") {
   const types = type === "track" ? "track" : type;
   const r = await api("search", { query: { q: query, type: types, limit: 5, market: "TR" } });

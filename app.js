@@ -37,8 +37,40 @@ function state(s, label) {
 
 // Jarvis'in araçlarının arayüze dokunduğu yerler
 ui.showScreen = (id) => go(id);
-ui.playMusic = async (q, type) => { const r = await spotify.playSearch(q, type); resumeAfter = false; go("muzik"); setTimeout(refreshMusic, 1200); return r; };
-ui.musicControl = async (a) => { await spotify.control(a); if (a === "pause") resumeAfter = false; if (a === "resume") resumeAfter = false; setTimeout(refreshMusic, 800); };
+// iOS'ta mikrofon açılınca/yeniden açılınca diğer uygulamaların sesi (Spotify) durur ve
+// Spotify çalınca Jarvis'in sesi kesilir. Bu yüzden: önce Jarvis konuşur, oturum kapanır, sonra müzik başlar.
+let pendingPlay = null;
+ui.playMusic = async (q, type) => {
+  const f = await spotify.findMusic(q, type);
+  if (!f) return null;
+  pendingPlay = f; resumeAfter = false;
+  return `${f.label} bulundu; konuşman biter bitmez çalmaya başlayacak. Kısaca tek cümleyle söyle, soru sorma.`;
+};
+async function runPendingPlay() {
+  if (!pendingPlay) return false;
+  const f = pendingPlay; pendingPlay = null;
+  try { if (f.resume) await spotify.control("resume"); else await spotify.playFound(f); musicHold = true; go("muzik"); setTimeout(refreshMusic, 1500); }
+  catch (e) { console.warn(e); setSys(`Spotify: ${e.message}`); }
+  return true;
+}
+// Müzik çalarken "Jarvis" dinlemesi kapalı (açılırsa iOS müziği durdurur); küreye dokunarak konuşulur.
+let musicHold = false;
+function idleOrHold() {
+  if (musicHold) { state("idle", "Müzik çalıyor · konuşmak için küreye dokun"); ear?.pause(); }
+  else { state("idle", "“Jarvis” de"); ear?.resume(false); }
+}
+setInterval(() => {
+  if (!musicHold || busy || live) return;
+  const n = nowPlayingCache();
+  if (n && n.playing === false) { musicHold = false; idleOrHold(); }
+}, 5000);
+ui.musicControl = async (a) => {
+  if (a === "resume") { pendingPlay = { resume: true }; resumeAfter = false; return; }   // konuşma bitince devam
+  await spotify.control(a);
+  if (a === "pause") { resumeAfter = false; musicHold = false; }
+  if (a === "next" || a === "previous") resumeAfter = true;
+  setTimeout(refreshMusic, 800);
+};
 ui.nowPlaying = async () => { const n = await spotify.nowPlaying(); return n.title ? { calan: n.title, sanatci: n.artist, caliyor_mu: n.playing } : { calan: null }; };
 
 // Jarvis dinlerken/konuşurken Spotify'ı duraklat, bitince devam ettir
@@ -46,8 +78,9 @@ let resumeAfter = false;
 async function duck(on) {
   if (!spotify.connected()) return;
   try {
-    if (on) { if (nowPlayingCache()?.playing) { await spotify.control("pause"); resumeAfter = true; } }
-    else if (resumeAfter) { resumeAfter = false; await spotify.control("resume"); }
+    if (on) { if (nowPlayingCache()?.playing || musicHold) { await spotify.control("pause"); resumeAfter = true; } }
+    else if (await runPendingPlay()) { resumeAfter = false; }
+    else if (resumeAfter) { resumeAfter = false; await spotify.control("resume"); musicHold = true; }
   } catch (e) { console.warn("spotify duck", e); }
 }
 
@@ -83,10 +116,11 @@ async function handle(text, { follow = true } = {}) {
   caption(undefined, answer);
   state("speaking", "Konuşuyorum");
   await speak(answer);
-  duck(false);
+  await duck(false);
   if (voiceError()) setSys(`Ses: Gemini sesi çalışmadı, iPad sesi kullanıldı<br><small>${voiceError()}</small>`);
   busy = false;
-  if (ear) { state("listening", "Dinliyorum…"); ear.resume(follow); }
+  if (musicHold) idleOrHold();
+  else if (ear) { state("listening", "Dinliyorum…"); ear.resume(follow); }
   else state("idle", "Hazır");
 }
 
@@ -106,11 +140,13 @@ async function startLive(text) {
     onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); },
     onSaid: (t) => { $("reply").textContent = t; caption(undefined, t); },
     onChanged: () => renderReminders(),
-    onEnd: (err) => {
-      live = null; busy = false; duck(false);
+    onSpoke: () => { if (pendingPlay) live?.end(null); },
+    onEnd: async (err) => {
+      live = null;
       if (err) { console.warn(err); setSys(`Live hatası:<br><small>${err.message}</small>`); }
-      state("idle", "“Jarvis” de");
-      ear?.resume(false);
+      await duck(false);
+      busy = false;
+      idleOrHold();
     },
   });
   try {
@@ -164,7 +200,7 @@ async function checkSchedule() {
     $("reply").textContent = `Hatırlatma: ${r.text}`;
     state("speaking", "Hatırlatma");
     await speak(`Efendim, hatırlatma: ${r.text}`);
-    busy = false; ear?.resume(false); state("idle", "“Jarvis” de");
+    busy = false; idleOrHold();
   }
   // Gece olunca boştayken gece saatine geç, sabah geri dön
   if (isNight() && currentScreen() === "home" && !busy && !document.body.dataset.awake) { go("gece", { auto: true }); nightAuto = true; }
@@ -186,7 +222,7 @@ let wakeLock = null;
 async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { keepAwake(); ear?.resume(false); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { keepAwake(); if (!musicHold && !busy && !live) ear?.resume(false); } });
 
 // --- Ayarlar ---
 const form = $("settingsForm");
