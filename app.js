@@ -10,6 +10,7 @@ import { LiveSession, initAudio } from "./live.js";
 import { pull as pullMemory } from "./sync.js";
 import { initScreens, go, ringAlarm, stopAlarm, alarmRinging, isNight, currentScreen, refreshMusic, nowPlayingCache } from "./screens.js";
 import * as spotify from "./spotify.js";
+import * as yt from "./yt.js";
 import { initOrb, setOrbState } from "./orb.js";
 
 const $ = (id) => document.getElementById(id);
@@ -57,7 +58,14 @@ function isHush(t) {
   if (s.split(/\s+/).length > 5) return false;
   return /(^|\s)(sus|susar mısın|sessiz ol|sesini kes|yeter|kes sesini|kapa çeneni|sessiz)(\s|$)/.test(s);
 }
-ui.playMusic = async (q, type) => {
+// Müzik varsayılan olarak Jarvis'in içinde YouTube'dan çalar (uygulama değişmez, mikrofon açık kalır).
+ui.playMusic = async (q, type, useSpotify) => {
+  if (!useSpotify || !spotify.connected()) {
+    const res = await yt.search(type === "artist" ? `${q} en sevilen şarkılar` : type === "playlist" ? `${q} mix` : q);
+    if (!res.length) return null;
+    pendingPlay = { yt: res }; ytResumeAfter = false; resumeAfter = false;
+    return `"${res[0].title}" bulundu; konuşman biter bitmez Jarvis'in içinde çalmaya başlayacak. Kısaca tek cümleyle söyle, soru sorma.`;
+  }
   const f = await spotify.findMusic(q, type);
   if (!f) return null;
   pendingPlay = f; resumeAfter = false;
@@ -66,6 +74,11 @@ ui.playMusic = async (q, type) => {
 async function runPendingPlay() {
   if (!pendingPlay) return false;
   const f = pendingPlay; pendingPlay = null;
+  if (f.yt || f.ytAct) {
+    try { if (f.yt) await yt.playResults(f.yt); else await yt.control(f.ytAct); go("muzik"); }
+    catch (e) { console.warn(e); setSys(`YouTube: ${e.message}`); }
+    return true;
+  }
   musicHold = true; ear?.pause(); holdMic(true);          // önce mikrofonu bırak, yoksa Spotify çalamaz
   await new Promise((r) => setTimeout(r, 400));
   try { if (f.resume) await spotify.control("resume"); else await spotify.playFound(f); musicHold = true; go("muzik"); setTimeout(refreshMusic, 1500); }
@@ -97,18 +110,30 @@ setInterval(() => {
   const n = nowPlayingCache();
   if (n && n.playing === false) { musicHold = false; idleOrHold(); }
 }, 5000);
+let ytResumeAfter = false;
 ui.musicControl = async (a) => {
+  if (yt.active()) {
+    if (a === "pause") { ytResumeAfter = false; pendingPlay = null; return; }   // zaten konuşma sırasında duraklatılmış durumda
+    pendingPlay = { ytAct: a }; ytResumeAfter = false; return;                 // devam/sonraki/önceki: konuşma bitince
+  }
   if (a === "resume") { pendingPlay = { resume: true }; resumeAfter = false; return; }   // konuşma bitince devam
   await spotify.control(a);
   if (a === "pause") { resumeAfter = false; musicHold = false; }
   if (a === "next" || a === "previous") resumeAfter = true;
   setTimeout(refreshMusic, 800);
 };
-ui.nowPlaying = async () => { const n = await spotify.nowPlaying(); return n.title ? { calan: n.title, sanatci: n.artist, caliyor_mu: n.playing } : { calan: null }; };
+ui.nowPlaying = async () => {
+  if (yt.active()) { const n = yt.nowPlaying(); return { calan: n.title, kaynak: "YouTube", caliyor_mu: n.playing || ytResumeAfter }; } const n = await spotify.nowPlaying(); return n.title ? { calan: n.title, sanatci: n.artist, caliyor_mu: n.playing } : { calan: null }; };
 
 // Jarvis dinlerken/konuşurken Spotify'ı duraklat, bitince devam ettir
 let resumeAfter = false;
 async function duck(on) {
+  if (yt.active() || (pendingPlay && (pendingPlay.yt || pendingPlay.ytAct))) {
+    if (on) { if (yt.isPlaying()) { await yt.control("pause"); ytResumeAfter = true; } }
+    else if (await runPendingPlay()) ytResumeAfter = false;
+    else if (ytResumeAfter) { ytResumeAfter = false; await yt.control("resume"); }
+    return;
+  }
   if (!spotify.connected()) return;
   try {
     if (on) { if (nowPlayingCache()?.playing || musicHold) { await spotify.control("pause"); resumeAfter = true; } }
@@ -162,6 +187,7 @@ async function handle(text, { follow = true } = {}) {
 }
 
 // Hızlı mod: Gemini Live (ses → ses). Bağlanamazsa eski yola (yazı → cevap → ses) düşer.
+window.__startLive = (t) => startLive(t);
 async function startLive(text, { oneShot = false } = {}) {
   if (live || busy) return;
   if (settings.get().liveMode === false) { if (text) return handle(text); ear?.resume(true); return; }

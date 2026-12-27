@@ -3,6 +3,7 @@ import { leagueTable, football } from "./brain.js";
 // Kaydırarak ya da Jarvis'e söyleyerek (show_screen) geçilir; geçişte tek bir "tarama" animasyonu oynar.
 import { settings, notes, reminders, todo } from "./store.js";
 import * as spotify from "./spotify.js";
+import * as yt from "./yt.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -277,12 +278,32 @@ const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000)
 let np = null, npTimer = null;
 export const nowPlayingCache = () => np;
 export async function refreshMusic() {
+  if (yt.active()) { np = { ...yt.nowPlaying(), src: "yt" }; renderMusic(); return; }
   if (!spotify.connected()) { np = null; renderMusic(); return; }
   try { np = await spotify.nowPlaying(); } catch (e) { np = { error: e.message }; }
   renderMusic();
 }
 function renderMusic() {
   const el = $("s-muzik")?.querySelector(".content"), mini = $("music-mini");
+  $("s-muzik")?.classList.toggle("yt", np?.src === "yt");
+  if (np?.src === "yt") {
+    if (mini) mini.innerHTML = np.playing ? `<img src="https://i.ytimg.com/vi/${esc(np.id)}/mqdefault.jpg" alt=""><div><div class="t1">${esc(np.title)}</div><div class="t2">YouTube</div></div>` : "";
+    if (!el) return;
+    const tap = yt.tapNeeded();
+    el.innerHTML = `<div class="np ytnp">
+      <div>
+        <div class="tt">${esc(np.title)}</div><div class="ar">${tap ? "iPad ilk şarkı için bir dokunuş istiyor: soldaki videoya bir kez dokun." : "YouTube"}</div>
+        <div class="bar"><i style="width:${np.duration ? ((np.progress / np.duration) * 100).toFixed(2) : 0}%"></i></div>
+        <div class="times"><span>${mmss(np.progress)}</span><span>${mmss(np.duration)}</span></div>
+        <div class="ctl">
+          <button data-a="previous" aria-label="Önceki">${IC.prev}</button>
+          <button class="main" data-a="${np.playing ? "pause" : "resume"}" aria-label="${np.playing ? "Duraklat" : "Çal"}">${np.playing ? IC.pause : IC.play}</button>
+          <button data-a="next" aria-label="Sonraki">${IC.next}</button>
+        </div>
+      </div></div>`;
+    el.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => { yt.control(b.dataset.a); setTimeout(refreshMusic, 500); }));
+    return;
+  }
   if (mini) mini.innerHTML = np?.title && np.playing ? `${np.art ? `<img src="${esc(np.art)}" alt="">` : ""}<div><div class="t1">${esc(np.title)}</div><div class="t2">${esc(np.artist)}</div></div>` : "";
   if (!el) return;
   if (!spotify.connected()) {
@@ -366,8 +387,9 @@ export function initScreens() {
   go(0, { auto: true });
   setTimeout(() => ["futbol", "hava", "piyasa", "haber"].forEach((id) => { lastLoad[id] = Date.now(); loaders[id]().catch(() => {}); }), 3000);
   renderMemory();
+  yt.setOnChange(() => refreshMusic());
   refreshMusic(); clearInterval(npTimer);
-  npTimer = setInterval(() => { if (spotify.connected() && (currentScreen() === "muzik" || currentScreen() === "home")) refreshMusic(); }, 5000);
+  npTimer = setInterval(() => { if ((yt.active() || spotify.connected()) && (currentScreen() === "muzik" || currentScreen() === "home")) refreshMusic(); }, 5000);
 }
 
 function repLabel(r) {

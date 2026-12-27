@@ -73,7 +73,7 @@ Araçlar:
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
 - Ekranında sayfalar var: home (ana), futbol, haber, hava, piyasa (döviz/altın/kripto), hafiza (notlar ve alarmlar), muzik (Spotify), foto (fotoğraf çerçevesi), gece (gece saati). "Göster", "aç", "ekranı" denince ya da konuyla ilgili bir şey sorulunca (ör. hava detayı, puan durumu, dolar) show_screen ile ilgili sayfayı aç ve kısaca anlat. "Ana ekrana dön" denince show_screen home.
 - "Beni uyandır", "alarm kur" denince set_alarm kullan (çalar, durdurulana kadar öter). "Hatırlat" denince set_reminder (bir kez söyler).
-- Müzik Spotify'dan çalar. "Tarkan aç", "şu şarkıyı çal", "rock listesi aç" denince play_music (sanatçı için type=artist, liste için playlist, albüm için album, şarkı için track). "Durdur/devam/sıradaki/önceki" için music_control. "Ne çalıyor" için now_playing. Belirli bir şey söylenmezse sahibinin zevkine uygun bir çalma listesi ara (ör. "Türkçe pop").
+- Müzik Jarvis'in içinde YouTube'dan çalar (uygulama değişmez). Sadece sahibi açıkça "Spotify'da" derse spotify=true ver. "Tarkan aç", "şu şarkıyı çal", "rock listesi aç" denince play_music (sanatçı için type=artist, liste için playlist, albüm için album, şarkı için track). "Durdur/devam/sıradaki/önceki" için music_control. "Ne çalıyor" için now_playing. Belirli bir şey söylenmezse sahibinin zevkine uygun bir çalma listesi ara (ör. "Türkçe pop").
 - Araç çağırdığında sonucu bekle; sonuç gelmeden sayı ya da bilgi uydurma, "bakıyorum" gibi dolgu cümlesi kurma.
 - Bir işlem istendiğinde (müzik açma, alarm, ekran, hava vb.) HER SEFERİNDE ilgili aracı çağır. Daha önce bir hata almış olsan bile bunu hatırlayıp tekrarlama; durum değişmiş olabilir, aracı yeniden dene ve sadece aracın şimdi döndürdüğü sonucu söyle.
 - Sahibinin Spotify Premium hesabı var.
@@ -150,11 +150,11 @@ export const TOOLS = [{
         time: { type: "STRING", description: "ISO 8601, Türkiye saati, örn. 2026-12-28T07:00:00+03:00" },
         label: { type: "STRING", description: "Alarm adı, örn. Uyanma" },
         repeat: { type: "STRING", description: "Tekrar: daily (her gün), weekdays (hafta içi), weekend (hafta sonu) ya da gün numaraları virgülle (0=Pazar,1=Pazartesi…6=Cumartesi, örn. \"1,3,5\"). Tek seferlikse boş bırak." } }, required: ["time"] } },
-    { name: "play_music", description: "Spotify'da arar ve çalar.",
-      parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] } }, required: ["query"] } },
-    { name: "music_control", description: "Spotify çalmayı yönetir.",
+    { name: "play_music", description: "Şarkıyı bulur ve Jarvis'in içinde (YouTube) çalar.",
+      parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı (sanatçı + şarkı adı en iyisi)" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] }, spotify: { type: "BOOLEAN", description: "Sadece sahibi açıkça Spotify'da çal derse true" } }, required: ["query"] } },
+    { name: "music_control", description: "Çalan müziği yönetir.",
       parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["pause", "resume", "next", "previous"] } }, required: ["action"] } },
-    { name: "now_playing", description: "Spotify'da şu an ne çaldığını söyler.", parameters: { type: "OBJECT", properties: {} } },
+    { name: "now_playing", description: "Şu an ne çaldığını söyler.", parameters: { type: "OBJECT", properties: {} } },
     { name: "delete_reminder", description: "ID'si verilen hatırlatmayı siler.",
       parameters: { type: "OBJECT", properties: { id: { type: "STRING" } }, required: ["id"] } },
   ],
@@ -412,7 +412,7 @@ export async function runTool(name, args, key, model, onEvent) {
     }
     case "play_music": {
       if (!ui.playMusic) return { error: "Müzik hazır değil" };
-      try { const r = await ui.playMusic(args.query, args.type || "track"); return r ? { ok: true, caliyor: r } : { error: "Spotify'da bulunamadı" }; }
+      try { const r = await ui.playMusic(args.query, args.type || "track", !!args.spotify); return r ? { ok: true, caliyor: r } : { error: "Bulunamadı" }; }
       catch (e) { return { error: e.message }; }
     }
     case "music_control": try { await ui.musicControl(args.action); return { ok: true }; } catch (e) { return { error: e.message }; }
