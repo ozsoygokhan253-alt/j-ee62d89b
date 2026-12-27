@@ -57,9 +57,10 @@ function isGoodbye(t) {
 ui.endConversation = () => { endAfter = true; };
 // "Sus", "sessiz ol": cevabı beklemeden hemen sus ve dinlemeyi bırak
 function isHush(t) {
-  const s = String(t).toLocaleLowerCase("tr").replace(/[.,!?]/g, " ").trim();
-  if (s.split(/\s+/).length > 5) return false;
-  return /(^|\s)(sus|susar mısın|sessiz ol|sesini kes|yeter|kes sesini|kapa çeneni|sessiz)(\s|$)/.test(s);
+  const s = String(t).toLocaleLowerCase("tr").replace(/[.,!?']/g, " ").replace(/^(\s*(hey|hay|hi|ey)?\s*(jarvis|cervis|carvis|ciarvis|jarvıs)\s*)+/, "").replace(/\s+/g, " ").trim();
+  if (!s || s.split(" ").length > 6) return false;
+  const w = s.replace(/(^|\s)(lütfen|artık|biraz|bi|bir|tamam|ya|be|şimdi|hadi)(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+  return /^(sus|sussana|susar mısın|susun|sessiz ol|sessiz olur musun|sessiz|sesini kes|kes sesini|yeter|kapa çeneni|konuşma|dur|sus artık)$/.test(w);
 }
 // Müzik varsayılan olarak Jarvis'in içinde YouTube'dan çalar (uygulama değişmez, mikrofon açık kalır).
 ui.playMusic = async (q, type, useSpotify) => {
@@ -250,6 +251,7 @@ async function startLive(text, { oneShot = false } = {}) {
     onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); goodbyeHeard = isGoodbye(t);
       if (isHush(t)) { dlog("sus", { t }); live?._stopPlayback(); live?.end(null); } },
     onSaid: (t) => { $("reply").textContent = t; caption(undefined, t); },
+    onHush: () => { dlog("bitir", {}); $("reply").textContent = ""; caption("", ""); },
     onChanged: () => renderReminders(),
     onSpoke: () => { if (pendingPlay || endAfter || goodbyeHeard) live?.end(null); },
     onEnd: async (err) => {

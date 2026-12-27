@@ -173,7 +173,8 @@ export class LiveSession {
         systemInstruction: { parts: [{ text: systemPrompt() + recentContext() +
           "\n\nŞu an canlı sesli görüşmedesin: cevaplarını kısa tut, sahibin sözünü keserse hemen sus." +
           "\nOrtamda televizyon, dizi, video ya da başka insanların konuşması olabilir. Sadece sahibin SANA söylediklerine cevap ver; diziden, TV'den ya da başkalarının birbirine söylediği sözlere asla cevap verme, sessiz kal. Emin değilsen sessiz kal." +
-          "\nSahibi 'sus', 'sessiz ol', 'yeter' derse hiçbir şey söyleme ve end_conversation çağır." }] },
+          "\nSahibi 'sus', 'sessiz ol', 'yeter', 'dur' derse ya da teşekkür edip konuşmayı bitirirse HİÇBİR ŞEY söyleme, sadece end_conversation çağır." +
+          "\nSahibinin söylediğini net duymadıysan ya da anlamsız bir parça duyduysan konu uydurma; kısaca 'Efendim?' de." }] },
         proactivity: { proactiveAudio: true },
         tools: TOOLS,
         inputAudioTranscription: {}, outputAudioTranscription: {},
@@ -223,7 +224,14 @@ export class LiveSession {
     if (m.serverContent || m.toolCall) this.lastEvent = Date.now();
     const sc = m.serverContent;
     if (m.toolCall) {
-      clearTimeout(this.idleTimer); this.toolBusy = true;
+      clearTimeout(this.idleTimer);
+      const fc = m.toolCall.functionCalls || [];
+      if (fc.length && fc.every((f) => f.name === "end_conversation")) {
+        // Konuşmayı bitir: veda için model konuşmasın, sessizce kapan (uydurma cevap riski yok)
+        this.cb.onHush?.();
+        this._stopPlayback(); this.end(null); return;
+      }
+      this.toolBusy = true;
       this.cb.onState?.("thinking", "Bakıyorum…");
       const s = settings.get();
       const functionResponses = await Promise.all(m.toolCall.functionCalls.map(async (f) => {
