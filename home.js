@@ -16,6 +16,12 @@ async function find(name) {
   return l.find((d) => norm(d.ad) === k) || l.find((d) => norm(d.ad).includes(k) || k.includes(norm(d.ad)))
     || l.map((d) => [words.filter((w) => norm(d.ad + " " + d.tip).includes(w)).length, d]).filter(([n]) => n).sort((a, b) => b[0] - a[0])[0]?.[1] || null;
 }
+import { pcCommand } from "./pc.js";
+async function dyson(op, value) {
+  const r = await pcCommand("dyson", { op, value }, 30000);
+  if (r?.bilgisayar_acik === false) return { error: "Dyson'ı şimdilik bilgisayar üzerinden yönetiyorum; bilgisayar kapalı." };
+  return r;
+}
 const send = (id, capability, command, args = []) => st(`/devices/${id}/commands`, { method: "POST", body: JSON.stringify({ commands: [{ component: "main", capability, command, arguments: args }] }) });
 async function status(d) {
   const s = (await st(`/devices/${d.id}/status`))?.components?.main || {}, h = await st(`/devices/${d.id}/health`);
@@ -27,8 +33,10 @@ async function status(d) {
 }
 export async function homeControl({ op, device, value }) {
   try {
-    if (op === "list") return { cihazlar: (await devices()).map((d) => ({ ad: d.ad, tur: d.tip, yapabildikleri: d.yetenek.filter((c) => !/^(healthCheck|refresh|ocf|execute|custom\.|samsungvd\.|samsungce\.)/.test(c)).slice(0, 8) })) };
+    if (["auto", "night", "humidify", "humidity", "oscillation"].includes(op)) return await dyson(op, value);
+    if (op === "list") return { dyson: "Dyson hava temizleyici + nemlendirici (bilgisayar açıkken)", cihazlar: (await devices()).map((d) => ({ ad: d.ad, tur: d.tip, yapabildikleri: d.yetenek.filter((c) => !/^(healthCheck|refresh|ocf|execute|custom\.|samsungvd\.|samsungce\.)/.test(c)).slice(0, 8) })) };
     const d = await find(device);
+    if (/dyson|temizleyic|nemlendir|aritic|arıtıc|purifier/i.test(String(device)) && !d) return await dyson(op, value);
     if (!d) return { error: `"${device}" adında bir cihaz bulamadım`, cihazlar: (await devices()).map((x) => x.ad) };
     const has = (c) => d.yetenek.includes(c);
     switch (op) {
