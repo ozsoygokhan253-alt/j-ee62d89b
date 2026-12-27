@@ -6,7 +6,9 @@ async function devices() {
   if (cache && Date.now() - cacheAt < 10 * 60000) return cache;
   const r = await st("/devices");
   cache = (r.items || []).map((d) => ({ id: d.deviceId, ad: d.label || d.name, tip: d.ocf?.deviceType || d.deviceTypeName || "",
-    yetenek: [...new Set((d.components || []).flatMap((c) => c.capabilities.map((x) => x.id)))] }));
+    yetenek: [...new Set((d.components || []).flatMap((c) => c.capabilities.map((x) => x.id)))],
+    // aç/kapa hangi bileşende? (bazı eWeLink cihazlarında "main" dışında)
+    swComp: (d.components || []).find((c) => c.capabilities.some((x) => x.id === "switch"))?.id || "main" }));
   cacheAt = Date.now();
   return cache;
 }
@@ -22,7 +24,8 @@ async function dyson(op, value) {
   if (r?.bilgisayar_acik === false) return { error: "Dyson'ı şimdilik bilgisayar üzerinden yönetiyorum; bilgisayar kapalı." };
   return r;
 }
-const send = (id, capability, command, args = []) => st(`/devices/${id}/commands`, { method: "POST", body: JSON.stringify({ commands: [{ component: "main", capability, command, arguments: args }] }) });
+const send = (id, capability, command, args = [], component = "main") => st(`/devices/${id}/commands`, { method: "POST", body: JSON.stringify({ commands: [{ component, capability, command, arguments: args }] }) });
+const log = (x) => { try { window.__dlog?.("home", x); } catch {} };
 async function status(d) {
   const s = (await st(`/devices/${d.id}/status`))?.components?.main || {}, h = await st(`/devices/${d.id}/health`);
   const v = (cap, attr) => s[cap]?.[attr]?.value;
@@ -41,7 +44,21 @@ export async function homeControl({ op, device, value }) {
     const has = (c) => d.yetenek.includes(c);
     switch (op) {
       case "status": return await status(d);
-      case "on": case "off": if (!has("switch")) return { error: `${d.ad} aç/kapa desteklemiyor` }; await send(d.id, "switch", op); return { tamam: `${d.ad} ${op === "on" ? "açıldı" : "kapatıldı"}` };
+      case "on": case "off": {
+        if (!has("switch")) return { error: `${d.ad} aç/kapa desteklemiyor`, yetenekler: d.yetenek };
+        const h = await st(`/devices/${d.id}/health`);
+        const r = await send(d.id, "switch", op, [], d.swComp);
+        const rs = r?.results?.[0]?.status || r?.error?.code || r?.status;
+        log({ cihaz: d.ad, op, comp: d.swComp, saglik: h?.state, sonuc: rs, ham: JSON.stringify(r).slice(0, 200) });
+        if (h?.state === "OFFLINE") return { error: `${d.ad} çevrimdışı görünüyor (eWeLink/SmartThings bağlantısı yok ya da cihazın fişi/Wi-Fi'ı kapalı). Komutu gönderdim ama ulaşmayabilir.` };
+        if (rs !== "ACCEPTED" && rs !== "COMPLETED") return { error: `${d.ad} komutu kabul etmedi`, ayrinti: JSON.stringify(r).slice(0, 160) };
+        for (let i = 0; i < 4; i++) {
+          await new Promise((x) => setTimeout(x, 1500));
+          const sv = (await st(`/devices/${d.id}/components/${d.swComp}/capabilities/switch/status`))?.switch?.value;
+          if (sv === op) return { tamam: `${d.ad} ${op === "on" ? "açıldı" : "kapatıldı"}` };
+          if (i === 3) { log({ cihaz: d.ad, dogrulama: sv }); return { error: `Komutu gönderdim ama ${d.ad} hâlâ "${sv === "on" ? "açık" : sv === "off" ? "kapalı" : sv}" görünüyor. Cihaz eWeLink'te çevrimdışı olabilir ya da SmartThings bağlantısı gecikiyor.` }; }
+        }
+      }
       case "temperature": if (!has("thermostatHeatingSetpoint")) return { error: `${d.ad} sıcaklık ayarı desteklemiyor` }; await send(d.id, "thermostatHeatingSetpoint", "setHeatingSetpoint", [+value]); return { tamam: `${d.ad} ${value} dereceye ayarlandı` };
       case "level": {
         if (has("fanSpeed")) { await send(d.id, "fanSpeed", "setFanSpeed", [Math.round(+value)]); return { tamam: `${d.ad} fan ${value}` }; }
