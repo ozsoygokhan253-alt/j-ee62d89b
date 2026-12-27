@@ -159,6 +159,7 @@ form.addEventListener("submit", (e) => {
     if (!el.name) continue;
     s[el.name] = el.type === "checkbox" ? el.checked : el.value.trim();
   }
+  if (s.geminiKey) s.geminiKey = s.geminiKey.replace(/\s+/g, "");   // Metni Tara boşluk/satır ekleyebiliyor
   settings.set(s);
   $("settings").classList.add("hidden");
   refreshWeather(); showModel();
@@ -202,3 +203,43 @@ refreshWeather(); setInterval(refreshWeather, 15 * 60000);
 renderReminders();
 showModel();
 setInterval(checkSchedule, 15000);
+
+
+// ── Uygulama içi QR okuyucu (ana ekran uygulamasının kayıtları Safari'den ayrı olduğu için) ──
+let scanStream = null;
+function stopScan() {
+  scanStream?.getTracks().forEach((t) => t.stop()); scanStream = null;
+  $("scanner").classList.add("hidden");
+}
+$("scanClose").addEventListener("click", stopScan);
+$("scanKey").addEventListener("click", async () => {
+  const video = $("scanVideo"), msg = $("scanMsg");
+  $("scanner").classList.remove("hidden"); msg.textContent = "Kamera açılıyor…";
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  } catch (e) { msg.textContent = "Kamera açılamadı: " + e.message; return; }
+  video.srcObject = scanStream; await video.play().catch(() => {});
+  msg.textContent = "QR aranıyor…";
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  const tick = () => {
+    if (!scanStream) return;
+    if (video.videoWidth) {
+      cv.width = video.videoWidth; cv.height = video.videoHeight;
+      cx.drawImage(video, 0, 0);
+      const r = window.jsQR?.(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+      if (r?.data) {
+        const m = r.data.match(/#k=([^&\s]+)/);
+        const k = (m ? decodeURIComponent(m[1]) : r.data).replace(/\s+/g, "");
+        if (k.length > 20) {
+          settings.set({ ...settings.get(), geminiKey: k });
+          form.elements.geminiKey.value = k;
+          stopScan(); showModel();
+          setSys("Anahtar kaydedildi ✓");
+          return;
+        }
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  tick();
+});

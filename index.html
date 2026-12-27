@@ -51,6 +51,7 @@
     <form class="card" id="settingsForm">
       <h2>Ayarlar</h2>
       <label>Gemini API anahtarı <input name="geminiKey" type="password" autocomplete="off" required></label>
+      <button type="button" id="scanKey" class="big">📷 Anahtarı QR ile okut</button>
       <label class="row"><input name="liveMode" type="checkbox"> Hızlı mod (Gemini Live, ~1 sn gecikme)</label>
       <label>Hızlı mod modeli
         <select name="liveModel">
@@ -85,5 +86,15 @@
   </div>
 
   <script type="module" src="app.js"></script>
+  <div id="scanner" class="overlay hidden">
+    <div class="card">
+      <h2>QR okut</h2>
+      <p>PC ekranındaki QR kodu kameraya göster.</p>
+      <video id="scanVideo" playsinline muted style="width:100%;border-radius:12px;background:#000"></video>
+      <p id="scanMsg"></p>
+      <button type="button" id="scanClose">Kapat</button>
+    </div>
+  </div>
+  <script src="jsQR.js"></script>
 </body>
 </html>
