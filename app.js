@@ -51,6 +51,12 @@ function isGoodbye(t) {
   return /(teşekkür|tesekkur|sağ ?ol|sagol|eyvallah|tamamdır|görüşürüz|kapat|bu kadar|iyi geceler|hoşça kal|sağlıcakla)/.test(s);
 }     // "teşekkürler" denince veda edip dinlemeyi bırak
 ui.endConversation = () => { endAfter = true; };
+// "Sus", "sessiz ol": cevabı beklemeden hemen sus ve dinlemeyi bırak
+function isHush(t) {
+  const s = String(t).toLocaleLowerCase("tr").replace(/[.,!?]/g, " ").trim();
+  if (s.split(/\s+/).length > 5) return false;
+  return /(^|\s)(sus|susar mısın|sessiz ol|sesini kes|yeter|kes sesini|kapa çeneni|sessiz)(\s|$)/.test(s);
+}
 ui.playMusic = async (q, type) => {
   const f = await spotify.findMusic(q, type);
   if (!f) return null;
@@ -68,6 +74,13 @@ async function runPendingPlay() {
 }
 // Müzik çalarken "Jarvis" dinlemesi kapalı (açılırsa iOS müziği durdurur); küreye dokunarak konuşulur.
 let musicHold = false;
+// Arka planda hazırlanan cevaplar (derin düşünme): Jarvis boşa çıkınca kendisi söyler
+const announceQ = [];
+ui.announce = (prompt) => { announceQ.push(prompt); dlog("duyuru", { n: announceQ.length }); };
+setInterval(() => {
+  if (!announceQ.length || busy || live || musicHold) return;
+  startLive(announceQ.shift(), { oneShot: true });
+}, 3000);
 function idleOrHold() {
   if (localWake) {
     if (musicHold) { ear?.pause(); state("idle", "Müzik çalıyor · konuşmak için küreye dokun"); return; }
@@ -161,7 +174,8 @@ async function startLive(text, { oneShot = false } = {}) {
   caption(text ? `“${text}”` : "", "");
   live = new LiveSession({
     onState: (st, label) => state(st, label),
-    onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); goodbyeHeard = isGoodbye(t); },
+    onHeard: (t) => { $("heard").textContent = `“${t}”`; caption(`“${t}”`); goodbyeHeard = isGoodbye(t);
+      if (isHush(t)) { dlog("sus", { t }); live?._stopPlayback(); live?.end(null); } },
     onSaid: (t) => { $("reply").textContent = t; caption(undefined, t); },
     onChanged: () => renderReminders(),
     onSpoke: () => { if (pendingPlay || endAfter || goodbyeHeard) live?.end(null); },

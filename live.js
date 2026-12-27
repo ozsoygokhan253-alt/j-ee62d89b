@@ -160,7 +160,10 @@ export class LiveSession {
         generationConfig: { responseModalities: ["AUDIO"],
           speechConfig: { languageCode: "tr-TR", voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || "Charon" } } } },
         systemInstruction: { parts: [{ text: systemPrompt() + recentContext() +
-          "\n\nŞu an canlı sesli görüşmedesin: cevaplarını kısa tut, sahibin sözünü keserse hemen sus." }] },
+          "\n\nŞu an canlı sesli görüşmedesin: cevaplarını kısa tut, sahibin sözünü keserse hemen sus." +
+          "\nOrtamda televizyon, dizi, video ya da başka insanların konuşması olabilir. Sadece sahibin SANA söylediklerine cevap ver; diziden, TV'den ya da başkalarının birbirine söylediği sözlere asla cevap verme, sessiz kal. Emin değilsen sessiz kal." +
+          "\nSahibi 'sus', 'sessiz ol', 'yeter' derse hiçbir şey söyleme ve end_conversation çağır." }] },
+        proactivity: { proactiveAudio: true },
         tools: TOOLS,
         inputAudioTranscription: {}, outputAudioTranscription: {},
         realtimeInputConfig: { automaticActivityDetection: {
@@ -198,7 +201,7 @@ export class LiveSession {
       setLevel(rms / 6000);
       // Sahibi konuşuyorsa oturumu kapatma (yazıya çevirme geç geldiği için sese bakıyoruz)
       this.floor = this.floor == null ? rms : rms < this.floor ? this.floor * 0.9 + rms * 0.1 : this.floor * 0.998 + rms * 0.002;
-      if (rms > Math.max(250, this.floor * 3) && Date.now() - (this.lastVoiceArm || 0) > 500 && Date.now() - (this.lastEvent || this.t0 || 0) < 45000) { this.lastVoiceArm = Date.now(); this._armIdle(); }
+      if (!this.answered && rms > Math.max(250, this.floor * 3) && Date.now() - (this.lastVoiceArm || 0) > 500 && Date.now() - (this.lastEvent || this.t0 || 0) < 45000) { this.lastVoiceArm = Date.now(); this._armIdle(); }
     }
     const msg = JSON.stringify({ realtimeInput: { audio: { data: b64(buf), mimeType: `audio/pcm;rate=${IN_RATE}` } } });
     if (this.ready && this.ws.readyState === 1) this.ws.send(msg);
@@ -233,6 +236,7 @@ export class LiveSession {
     }
     if (sc.turnComplete) {
       this.turnDone = true;
+      if (this.outText.trim()) { this.answered = true; this.askedQ = /\?\s*["”']?\s*$/.test(this.outText.trim()); }
       if (!this.sources.length) this.cb.onSpoke?.();
       this._saveTurn();
       this._armIdle();
@@ -268,7 +272,7 @@ export class LiveSession {
     if (this.toolBusy) return;
     // Kalan ses süresi + bekleme; ses motoru askıda kalsa bile oturum sonsuza kadar açık kalmaz
     const left = Math.max(0, this.nextTime - ctx.currentTime) * 1000;
-    this.idleTimer = setTimeout(() => this.end(null), left + IDLE_MS);
+    this.idleTimer = setTimeout(() => this.end(null), left + (!this.answered ? IDLE_MS : this.askedQ ? 8000 : 3000));
   }
 
   _saveTurn() {

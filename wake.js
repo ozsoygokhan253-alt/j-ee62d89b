@@ -45,7 +45,9 @@ export class WakeWord {
       this.recent = (this.recent || []).filter((x) => t - x.t < 1000);
       if (s > 0.15) this.recent.push({ t, s });
       const sum = this.recent.reduce((a, x) => a + x.s, 0);
-      const hit = s > this.th || (this.recent.length >= 2 && sum >= 0.4);
+      const max = Math.max(...this.recent.map((x) => x.s), 0);
+      // Zayıf puanlar dizi/TV sesinden de gelebiliyor: en az birinin belirgin olması şart
+      const hit = s > this.th || (this.recent.length >= 2 && sum >= 0.45 && max >= 0.26);
       if (hit && t - this.last > 2000) { this.last = t; this.recent = []; this.paused = true; markWake(); window.__dlog?.("wake", { stage: "UYANDI", s: +s.toFixed(3), sum: +sum.toFixed(3) }); this.onWake(); }
     }).catch((e) => console.warn("wake", e));
   }

@@ -62,6 +62,7 @@ Konuşma tarzı:
 - Ses tanıma kelimeleri yanlış yazabilir; en mantıklı anlamı tahmin et.
 
 Araçlar:
+- Zor soru (hesap, plan, karşılaştırma, teknik sorun, tavsiye) → deep_think; gelen cevabı kısaltmadan, doğal bir dille aktar. Beklerken tek kısa cümle söyleyebilirsin ("Bir düşüneyim efendim").
 - Televizyon: "televizyonu aç/kapat", "TV'de YouTube aç", "kanalı 5 yap", "TV'nin sesini kıs" → tv_control. TV kapatma onaysız yapılabilir.
 - Ekran: "ekranda ne yazıyor", "Claude ne yazdı oku", "bilgisayardaki hatayı açıkla" → read_screen. Okunacak metni doğal bir dille, kısaltmadan söyle.
 - Bilgisayar: "bilgisayarda/PC'de X aç", "bilgisayarın sesini kıs", "bilgisayarı kilitle" gibi isteklerde pc_control kullan. Kapatma (shutdown/restart), uyku ve uygulama kapatma (close_app) öncesinde sahibinden kısa bir onay al ("Emin misiniz efendim?"); kilitleme ve açma işlemleri onaysız yapılabilir. "Müziği aç" gibi bilgisayar belirtilmeyen müzik istekleri Spotify'a (iPad) gider.
@@ -124,6 +125,9 @@ export const TOOLS = [{
     { name: "read_screen", description: "Sahibinin bilgisayar ekranına bakar ve soruyu cevaplar: ekranda ne yazıyor, açık sohbeti/mesajı oku, hatayı açıkla, özetle. Bilgisayar açık olmalı.",
       parameters: { type: "OBJECT", properties: {
         question: { type: "STRING", description: "Ekranla ilgili ne isteniyor, örn. 'Claude'un son yazdığı mesajı oku' ya da 'ekranda ne var'" } }, required: ["question"] } },
+    { name: "deep_think", description: "Zor sorular için daha akıllı bir modele danış: hesap/mantık, plan yapma, karşılaştırma, kod/teknik sorun, uzun ve dikkat isteyen açıklama, tavsiye. Günlük kotası sınırlı (~60), basit sohbet ve bilgi sorularında KULLANMA.",
+      parameters: { type: "OBJECT", properties: {
+        question: { type: "STRING", description: "Sorunun tam hali ve gerekli bağlam" } }, required: ["question"] } },
     { name: "start_timer", description: "Geri sayım zamanlayıcısı kurar ('10 dakikalık zamanlayıcı', 'çay için 5 dakika say'). Süre dolunca alarm çalar; ekranda geri sayım görünür.",
       parameters: { type: "OBJECT", properties: { minutes: { type: "NUMBER" }, seconds: { type: "NUMBER" }, label: { type: "STRING", description: "örn. Çay" } } } },
     { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
@@ -363,19 +367,22 @@ export async function runTool(name, args, key, model, onEvent) {
       onEvent?.("search", "televizyon");
       return await pcCommand("tv", { op: args.op, value: args.value }, args.op === "on" ? 20000 : 10000);
     }
+    case "deep_think": {
+      // Akıllı modeller ücretsizde ~1 dk sürüyor: arka planda düşün, hazır olunca Jarvis kendisi söylesin
+      const q = args.question;
+      smartGenerate(key, [{ text: `${q}\n\nTürkçe cevap ver. Cevap sesli okunacak: madde işareti, tablo, kod bloğu ve sembol kullanma; doğal konuşma cümleleriyle, gereksiz uzatmadan anlat.` }])
+        .then((r) => ui.announce?.(r.text
+          ? `(Otomatik duyuru) Sahibin az önce şunu sormuştu: "${q}". Derin düşünme sonucu hazır, bunu doğal bir dille ve kısaltmadan aktar, soru sorma: ${r.text}`
+          : `(Otomatik duyuru) Sahibine kısaca söyle: "${q}" sorusu için akıllı modele ulaşamadın (${r.error}). Tek cümle.`));
+      return { durum: "Arka planda düşünülüyor, cevap yaklaşık bir dakika içinde hazır olunca otomatik söylenecek. Sahibine bunu tek cümleyle söyle (örn. 'Bunu iyice düşünüp birazdan söyleyeceğim efendim')." };
+    }
     case "read_screen": {
       onEvent?.("search", "ekrana bakıyorum");
       const shot = await pcCommand("screen", {}, 25000);
       if (!shot?.jpeg) return shot;
-      const r = await fetch(`${API}/models/gemini-3.1-flash-lite:generateContent?key=${encodeURIComponent(key)}`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [
-          { inlineData: { mimeType: "image/jpeg", data: shot.jpeg } },
-          { text: `Bu, sahibimin bilgisayar ekranının görüntüsü. İstek: ${args.question}\nTürkçe cevap ver. Bir metni okuman istenirse metni olduğu gibi, sesli okunacak şekilde ver (kod bloklarını ve sembolleri atla, uzun ise ilk ~150 kelimeyi ver ve devamı olduğunu söyle). Ekranda olmayan bir şeyi uydurma.` } ] }] }),
-      });
-      const j = await r.json();
-      const text = j?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
-      return text ? { ekran: text } : { error: j?.error?.message || "Ekran okunamadı" };
+      const r = await smartGenerate(key, [{ inlineData: { mimeType: "image/jpeg", data: shot.jpeg } }, { text: `Bu, sahibimin bilgisayar ekranının görüntüsü. İstek: ${args.question}\nTürkçe cevap ver. Bir metni okuman istenirse metni olduğu gibi, sesli okunacak şekilde ver (kod bloklarını ve sembolleri atla, uzun ise ilk ~150 kelimeyi ver ve devamı olduğunu söyle). Ekranda olmayan bir şeyi uydurma.` }], ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]);
+      const text = r.text;
+      return text ? { ekran: text } : { error: r.error || "Ekran okunamadı" };
     }
     case "start_timer": {
       const ms = ((+args.minutes || 0) * 60 + (+args.seconds || 0)) * 1000;
@@ -465,4 +472,27 @@ function parseRepeat(r) {
   if (["daily","weekdays","weekend"].includes(r)) return r;
   const d = r.split(/[ ,]+/).map(Number).filter((n) => n >= 0 && n <= 6);
   return d.length ? [...new Set(d)] : null;
+}
+
+// Akıllı modeller günde ~20 istek: kota dolunca sıradakine geç, hangisinin dolduğunu gün boyu hatırla
+const SMART = ["gemini-4-hydrogen", "gemini-4-helium", "gemini-helium", "gemini-3.8-flash", "gemini-3.1-flash-lite"];
+async function smartGenerate(key, parts, models = SMART) {
+  const day = new Date().toDateString();
+  let full = {}; try { full = JSON.parse(localStorage.getItem("jarvis.quotaFull") || "{}"); } catch {}
+  if (full.day !== day) full = { day, m: [] };
+  let lastErr = "";
+  for (const m of models) {
+    if (full.m.includes(m) && m !== models[models.length - 1]) continue;
+    try {
+      const r = await fetch(`${API}/models/${m}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ role: "user", parts }] }), signal: AbortSignal.timeout(models === SMART ? 120000 : 20000) });
+      const j = await r.json();
+      if (r.status === 429 || r.status === 404 || r.status === 503) { if (r.status === 429) { full.m.push(m); localStorage.setItem("jarvis.quotaFull", JSON.stringify(full)); } lastErr = j?.error?.message || r.status; continue; }
+      const text = j?.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text || "").join("").trim();
+      if (text) return { text, model: m };
+      lastErr = j?.error?.message || "boş cevap";
+    } catch (e) { lastErr = e.message; }
+  }
+  return { error: "Akıllı modellere ulaşılamadı: " + String(lastErr).slice(0, 120) };
 }
