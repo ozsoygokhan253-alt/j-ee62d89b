@@ -60,3 +60,9 @@ export async function pcCommand(action, args = {}, timeoutMs = 10000) {
     return { error: "Bilgisayar kapalı ya da Jarvis köprüsü çalışmıyor", bilgisayar_acik: false, ayrinti: e.message };
   }
 }
+
+// Köprünün sunduğu dosya (ör. bitmiş video) için tam adres
+export async function pcFileUrl(p) {
+  const u = await findPc(await keys());
+  return u ? u.replace(/\/$/, "") + p : null;
+}

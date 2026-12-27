@@ -158,6 +158,7 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Şarkı, sanatçı, albüm ya da çalma listesi adı (sanatçı + şarkı adı en iyisi)" }, type: { type: "STRING", enum: ["track", "artist", "album", "playlist"] }, spotify: { type: "BOOLEAN", description: "Sadece sahibi açıkça Spotify'da çal derse true" } }, required: ["query"] } },
     { name: "music_control", description: "Çalan müziği yönetir.",
       parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["pause", "resume", "next", "previous"] } }, required: ["action"] } },
+    { name: "show_video", description: "Futbol animasyon projesinde üretilen en son videoyu tablette tam ekran açıp oynatır (\"son videoyu göster/izlet\"). Bilgisayar açık olmalı.", parameters: { type: "OBJECT", properties: {} } },
     { name: "now_playing", description: "Şu an ne çaldığını söyler.", parameters: { type: "OBJECT", properties: {} } },
     { name: "delete_reminder", description: "ID'si verilen hatırlatmayı siler.",
       parameters: { type: "OBJECT", properties: { id: { type: "STRING" } }, required: ["id"] } },
@@ -429,6 +430,12 @@ export async function runTool(name, args, key, model, onEvent) {
       catch (e) { return { error: e.message }; }
     }
     case "music_control": try { await ui.musicControl(args.action); return { ok: true }; } catch (e) { return { error: e.message }; }
+    case "show_video": {
+      const r = await pcCommand("latest_video", {}, 15000);
+      if (!r?.ok) return r;
+      await ui.showVideo(r.video, r.ad);
+      return { ok: true, ad: r.ad, tarih: r.tarih, not: "Video açıldı; sen susunca oynayacak. Çok kısa bir şey söyle." };
+    }
     case "now_playing": try { return await ui.nowPlaying(); } catch (e) { return { error: e.message }; }
     case "delete_reminder": reminders.remove(args.id); onEvent?.("changed"); return { ok: true };
     default: return { error: "bilinmeyen araç" };

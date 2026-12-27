@@ -98,10 +98,39 @@ setInterval(async () => {
     for (const j of r.isler || []) {
       if (!claudeJobs.has(j.id) || j.durum === "calisiyor") continue;
       claudeJobs.delete(j.id);
-      ui.announce(`[Duyuru] Bilgisayardaki Claude Code işi ${j.durum === "bitti" ? "bitti" : "hata verdi"} (proje: ${j.proje}, ${j.dakika} dk, iş id: ${j.id}). Claude'un cevabı: ${j.sonuc}\nBunu sahibine doğal Türkçeyle söyle (başlıkları ve işaretleri okuma). Claude seçenek sunduysa her seçeneği numarasıyla tek tek oku; onaylanacak bir metin verdiyse metni kısaltmadan aynen oku. Sonra ne istediğini sor; cevabını claude_code op=reply ile iletirsin. Sahibi hemen cevap vermezse sonra "Jarvis, ikinciyi seç" gibi söyleyebileceğini belirt.`);
+      if (j.video) ui.showVideo(j.video, j.proje);
+      ui.announce(`[Duyuru] Bilgisayardaki Claude Code işi ${j.durum === "bitti" ? "bitti" : "hata verdi"} (proje: ${j.proje}, ${j.dakika} dk, iş id: ${j.id}).${j.video ? " Hazırlanan video tablette açıldı, sen konuşmanı bitirince oynayacak; bunu kısaca söyle, sonra sus." : ""} Claude'un cevabı: ${j.sonuc}\nBunu sahibine doğal Türkçeyle söyle (başlıkları ve işaretleri okuma). Claude seçenek sunduysa her seçeneği numarasıyla tek tek oku; onaylanacak bir metin verdiyse metni kısaltmadan aynen oku. Sonra ne istediğini sor; cevabını claude_code op=reply ile iletirsin. Sahibi hemen cevap vermezse sonra "Jarvis, ikinciyi seç" gibi söyleyebileceğini belirt.`);
     }
   } catch (e) { console.warn("claude durum", e); }
 }, 20000);
+// Bitmiş videoyu tablette tam ekran oynatır (Jarvis konuşurken bekler)
+ui.showVideo = async (p, title = "") => {
+  const { pcFileUrl } = await import("./pc.js");
+  const url = /^https?:/.test(p) ? p : await pcFileUrl(p);
+  if (!url) return { error: "Bilgisayara ulaşılamadı" };
+  document.getElementById("vidov")?.remove();
+  const ov = document.createElement("div");
+  ov.id = "vidov";
+  ov.innerHTML = `<video playsinline preload="auto"></video><div class="vbar"><span class="vt"></span><button class="vx" aria-label="Kapat">Kapat</button></div><button class="vplay">Oynat</button>`;
+  ov.querySelector(".vt").textContent = title;
+  const v = ov.querySelector("video");
+  v.src = url;
+  const close = () => { clearInterval(waitT); v.pause(); v.removeAttribute("src"); v.load(); ov.remove(); };
+  ov.querySelector(".vx").onclick = close;
+  const play = () => v.play().then(() => ov.classList.add("playing")).catch(() => ov.classList.add("needtap"));
+  ov.querySelector(".vplay").onclick = () => { ov.classList.remove("needtap"); play(); };
+  v.onclick = () => (v.paused ? play() : v.pause());
+  v.onpause = () => ov.classList.remove("playing");
+  v.onended = () => setTimeout(close, 4000);
+  v.onerror = () => { ov.querySelector(".vt").textContent = "Video açılamadı (bilgisayar kapalı olabilir)"; };
+  document.body.appendChild(ov);
+  try { if (yt.isPlaying()) yt.control("pause"); } catch {}
+  // Jarvis konuşmasını bitirene kadar bekle, sonra oynat
+  const t0 = Date.now();
+  const waitT = setInterval(() => { if ((!busy && !live && !announceQ.length && Date.now() - t0 > 2500) || Date.now() - t0 > 60000) { clearInterval(waitT); play(); } }, 700);
+  dlog("video", { title });
+  return { ok: true };
+};
 // Arka planda hazırlanan cevaplar (derin düşünme): Jarvis boşa çıkınca kendisi söyler
 const announceQ = [];
 ui.announce = (prompt) => { announceQ.push(prompt); dlog("duyuru", { n: announceQ.length }); };
