@@ -1,8 +1,11 @@
-// Tüm kalıcı veri bu cihazın localStorage'ında durur.
-const K = { settings: "jarvis.settings", notes: "jarvis.notes", reminders: "jarvis.reminders", history: "jarvis.history" };
+// Kalıcı veri cihazın localStorage'ında durur; sync.js bunu buluta (Netlify) yedekler.
+export const K = { settings: "jarvis.settings", notes: "jarvis.notes", reminders: "jarvis.reminders", history: "jarvis.history", archive: "jarvis.archive" };
 
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const write = (k, v) => {
+  localStorage.setItem(k, JSON.stringify(v));
+  window.dispatchEvent(new CustomEvent("jarvis-changed", { detail: k }));   // bulut yedeği tetiklensin
+};
 
 export const settings = {
   get: () => ({ city: "İstanbul", morning: "08:30", nightDim: true, geminiModel: "", voiceMode: "gemini", geminiVoice: "Charon", liveMode: true, liveModel: "gemini-4-live", ...read(K.settings, {}) }),
@@ -11,7 +14,7 @@ export const settings = {
 
 export const notes = {
   all: () => read(K.notes, []),
-  add: (text) => { const n = notes.all(); n.push({ text, at: new Date().toISOString() }); write(K.notes, n.slice(-200)); },
+  add: (text) => { const n = notes.all(); n.push({ text, at: new Date().toISOString() }); write(K.notes, n.slice(-500)); },
   remove: (i) => { const n = notes.all(); n.splice(i, 1); write(K.notes, n); },
 };
 
@@ -27,4 +30,21 @@ export const history = {
   get: () => read(K.history, []),
   set: (h) => write(K.history, h.slice(-40)),
   clear: () => write(K.history, []),
+};
+
+// Uzun süreli konuşma arşivi: her soru-cevap (sadece metin). Eski konuşmaları hatırlamak için aranır.
+export const archive = {
+  all: () => read(K.archive, []),
+  add: (user, reply) => {
+    if (!user && !reply) return;
+    const a = archive.all(); a.push({ at: new Date().toISOString(), u: (user || "").slice(0, 1000), j: (reply || "").slice(0, 1500) });
+    write(K.archive, a.slice(-3000));
+  },
+  search: (q, limit = 8) => {
+    const words = (q || "").toLocaleLowerCase("tr").split(/\s+/).filter((w) => w.length > 2);
+    const a = archive.all();
+    if (!words.length) return a.slice(-limit);
+    return a.map((x) => { const t = (x.u + " " + x.j).toLocaleLowerCase("tr"); return [words.filter((w) => t.includes(w)).length, x]; })
+      .filter(([n]) => n > 0).sort((p, q2) => q2[0] - p[0] || q2[1].at.localeCompare(p[1].at)).slice(0, limit).map(([, x]) => x);
+  },
 };

@@ -4,6 +4,7 @@ import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
 import { Ear, supported as earSupported } from "./listen.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
 import { LiveSession, initAudio } from "./live.js";
+import { pull as pullMemory } from "./sync.js";
 
 const $ = (id) => document.getElementById(id);
 const orb = $("orb");
@@ -162,7 +163,7 @@ form.addEventListener("submit", (e) => {
   if (s.geminiKey) s.geminiKey = s.geminiKey.replace(/\s+/g, "");   // Metni Tara boşluk/satır ekleyebiliyor
   settings.set(s);
   $("settings").classList.add("hidden");
-  refreshWeather(); showModel();
+  refreshWeather(); showModel(); pullMemory().then((got) => got && renderReminders());
 });
 $("testVoice").addEventListener("click", async () => {
   form.requestSubmit();
@@ -186,7 +187,7 @@ async function showModel() {
 if (location.hash.startsWith("#k=")) {
   const k = decodeURIComponent(location.hash.slice(3)).trim();
   if (k.length > 20) settings.set({ ...settings.get(), geminiKey: k });
-  history.replaceState(null, "", location.pathname);
+  window.history.replaceState(null, "", location.pathname);
 }
 
 $("startBtn").addEventListener("click", async () => {
@@ -202,6 +203,7 @@ tickClock(); setInterval(tickClock, 10000);
 refreshWeather(); setInterval(refreshWeather, 15 * 60000);
 renderReminders();
 showModel();
+pullMemory().then((got) => { if (got) { renderReminders(); setSys("Hafıza buluttan geri yüklendi ✓"); } });
 setInterval(checkSchedule, 15000);
 
 
@@ -234,6 +236,7 @@ $("scanKey").addEventListener("click", async () => {
           settings.set({ ...settings.get(), geminiKey: k });
           form.elements.geminiKey.value = k;
           stopScan(); showModel();
+          pullMemory().then((got) => { if (got) { renderReminders(); setSys("Anahtar kaydedildi ✓<br>Hafıza buluttan geri yüklendi ✓"); } });
           setSys("Anahtar kaydedildi ✓");
           return;
         }

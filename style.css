@@ -8,9 +8,16 @@
   --line: rgba(58, 214, 255, 0.25);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html {
+  background: var(--bg);           /* düz koyu renk: iPad'in üst/alt güvenli alanlarında beyaz kalmasın */
+  height: 100%; height: -webkit-fill-available;
+}
 html, body {
-  margin: 0; height: 100%; overflow: hidden;
-  background: radial-gradient(ellipse at center, #071a2a 0%, var(--bg) 70%);
+  margin: 0; overflow: hidden; overscroll-behavior: none;
+  min-height: 100vh; min-height: 100dvh; height: 100%;
+  background-color: var(--bg);
+  background-image: radial-gradient(ellipse at center, #071a2a 0%, var(--bg) 70%);
+  background-attachment: fixed;
   color: var(--fg);
   font-family: -apple-system, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   -webkit-user-select: none; user-select: none;
@@ -18,9 +25,9 @@ html, body {
 body.night #hud { filter: brightness(0.25); }
 
 #hud {
-  height: 100%; display: grid;
+  height: 100vh; height: 100dvh; display: grid;
   grid-template-rows: auto 1fr auto;
-  padding: max(24px, env(safe-area-inset-top)) 32px max(24px, env(safe-area-inset-bottom));
+  padding: max(20px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left));
 }
 #top { text-align: center; }
 #clock { font-size: 96px; font-weight: 200; letter-spacing: 4px; line-height: 1; }

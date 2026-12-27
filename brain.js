@@ -1,7 +1,7 @@
 // Jarvis'in beyni: Gemini API (ücretsiz anahtar), doğrudan tarayıcıdan.
 // Araçlar fonksiyon çağrısıyla yapılır; web araması ayrı bir "Google Search grounding" isteğidir
 // (bazı modellerde arama ile fonksiyon çağrısı aynı istekte birleşmiyor).
-import { notes, reminders, history, settings } from "./store.js";
+import { notes, reminders, history, settings, archive } from "./store.js";
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
 // Ücretsiz kotada ölçülen: 3.1-flash-lite ~1,5 sn, flash-lite-latest ~1,7 sn. Büyük modeller 15-100 sn sürüyor.
@@ -58,7 +58,8 @@ Konuşma tarzı:
 
 Araçlar:
 - Güncel bilgi gerekiyorsa tahmin etme: hava için get_weather, maç ve skor için football, haber ve diğer güncel şeyler için web_search kullan.
-- "Hatırla" denince ya da kalıcı bir tercih söylenince save_note kullan.
+- Hafızan kalıcı. "Hatırla" denince, ya da sahibin hakkında kalıcı bir bilgi öğrenince (adı, işi, projeleri, tuttuğu takım, sevdiği/sevmediği şeyler, önemli tarihler) sormadan save_note ile kaydet. Aynı bilgiyi iki kez kaydetme.
+- "Geçen gün ne konuşmuştuk", "daha önce söylemiştim" gibi eski konuşmalar sorulursa ya da cevabı hatırlamıyorsan search_memory ile arşivde ara.
 - "Hatırlat" denince set_reminder kullan; zamanı ISO 8601 ve Türkiye saat dilimiyle (+03:00) ver.
 - Mesaj gönderme, satın alma gibi şeyleri yapamazsın; dürüstçe söyle.
 
@@ -81,6 +82,8 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { url: { type: "STRING" } }, required: ["url"] } },
     { name: "save_note", description: "Sahibi hakkında kalıcı bir notu hafızaya yazar.",
       parameters: { type: "OBJECT", properties: { text: { type: "STRING" } }, required: ["text"] } },
+    { name: "search_memory", description: "Geçmiş tüm konuşmaların arşivinde arama yapar (tarih, sahibinin sözleri ve Jarvis'in cevapları döner).",
+      parameters: { type: "OBJECT", properties: { query: { type: "STRING", description: "Aranacak anahtar kelimeler" } }, required: ["query"] } },
     { name: "delete_note", description: "Numarası verilen notu siler.",
       parameters: { type: "OBJECT", properties: { index: { type: "INTEGER" } }, required: ["index"] } },
     { name: "set_reminder", description: "Belirli bir zamanda sesli hatırlatma kurar.",
@@ -163,6 +166,7 @@ export async function runTool(name, args, key, model, onEvent) {
     case "football": onEvent?.("search", args.team); return football(args.team);
     case "read_page": onEvent?.("search", "sayfa okunuyor"); return readPage(args.url);
     case "save_note": notes.add(args.text); onEvent?.("changed"); return { ok: true };
+    case "search_memory": { const r = archive.search(args.query); return r.length ? { results: r.map((x) => ({ tarih: x.at.slice(0, 16), sahibi: x.u, jarvis: x.j })) } : { results: [], not: "Arşivde bulunamadı" }; }
     case "delete_note": notes.remove(args.index); onEvent?.("changed"); return { ok: true };
     case "set_reminder": {
       const t = new Date(args.time);
@@ -199,7 +203,9 @@ export async function ask(text, onEvent) {
     const calls = (content.parts || []).filter((p) => p.functionCall);
     if (!calls.length) {
       history.set(contents);
-      return (content.parts || []).map((p) => p.text || "").join("").trim();
+      const answer = (content.parts || []).map((p) => p.text || "").join("").trim();
+      archive.add(text, answer);
+      return answer;
     }
     const responses = [];
     for (const c of calls) {

@@ -1,6 +1,6 @@
 // Gemini Live API: mikrofon sesi doğrudan modele akar, model doğrudan sesle cevap verir.
 // Ölçülen (ücretsiz anahtar): konuşma bitişinden ilk sese ~0,9 sn, araç çağrısı dahil ~0,7 sn.
-import { settings, history } from "./store.js";
+import { settings, history, archive } from "./store.js";
 import { systemPrompt, TOOLS, runTool } from "./brain.js";
 
 const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -178,6 +178,7 @@ export class LiveSession {
   _saveTurn() {
     const u = this.inText.trim() || this.initialText, a = this.outText.trim();
     if (u || a) history.set([...history.get(), { role: "user", parts: [{ text: u || "(ses)" }] }, { role: "model", parts: [{ text: a }] }]);
+    if (u || a) archive.add(u, a);
     this.inText = ""; this.outText = ""; this.initialText = null;
   }
 
