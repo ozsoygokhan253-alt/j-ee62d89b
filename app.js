@@ -2,6 +2,7 @@ import { settings, reminders, history } from "./store.js";
 import { ask, currentModel, ui } from "./brain.js";
 import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
 import { Ear, supported as earSupported } from "./listen.js";
+import { WakeWord } from "./wake.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
 import { LiveSession, initAudio } from "./live.js";
 import { pull as pullMemory } from "./sync.js";
@@ -56,6 +57,7 @@ async function runPendingPlay() {
 // Müzik çalarken "Jarvis" dinlemesi kapalı (açılırsa iOS müziği durdurur); küreye dokunarak konuşulur.
 let musicHold = false;
 function idleOrHold() {
+  if (localWake) { state("idle", musicHold ? "Müzik çalıyor · “Jarvis” de" : "“Jarvis” de"); ear?.resume(); return; }
   if (musicHold) { state("idle", "Müzik çalıyor · konuşmak için küreye dokun"); ear?.pause(); }
   else { state("idle", "“Jarvis” de"); ear?.resume(false); }
 }
@@ -160,7 +162,26 @@ async function startLive(text) {
   }
 }
 
-function startEar() {
+// Hızlı modda yerel uyandırma kelimesi; olmazsa Safari ses tanımasına düş.
+let localWake = false;
+async function startEar() {
+  if (settings.get().liveMode !== false) {
+    try {
+      state("idle", "Uyandırma kelimesi yükleniyor…");
+      const w = new WakeWord({ onWake: () => {
+        if (alarmRinging()) { stopAlarm(); idleOrHold(); return; }
+        startLive(null);
+      } });
+      await w.init();
+      ear = { pause: () => w.pause(), resume: () => { if (!busy && !live) w.resume(); } };
+      localWake = true;
+      idleOrHold();
+      return;
+    } catch (e) { console.warn(e); setSys(`Yerel uyandırma açılamadı, Safari ses tanıması kullanılıyor<br><small>${e.message}</small>`); }
+  }
+  startWebSpeech();
+}
+function startWebSpeech() {
   if (!earSupported) { state("idle", "Bu tarayıcı ses tanımayı desteklemiyor · küreye dokun"); return; }
   ear = new Ear({
     onWake: (awake) => {

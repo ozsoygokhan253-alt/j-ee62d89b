@@ -21,6 +21,28 @@ export function initAudio() {
   return ctx;
 }
 
+// --- Ortak mikrofon: bir kere açılır, hiç kapanmaz ---
+// iOS ana ekran uygulaması her yeni mikrofon isteğinde izin sorar ve mikrofon her
+// yeniden açıldığında Spotify'ı durdurur. Bu yüzden tek akış, tüm dinleyiciler ona abone.
+let mic = null;
+const micSubs = new Set();
+export async function getMic() {
+  initAudio();
+  await workletReady;
+  if (mic && mic.stream.getAudioTracks().some((t) => t.readyState === "live")) return mic;
+  if (mic) { try { mic.src.disconnect(); mic.node.disconnect(); mic.mute.disconnect(); } catch {} }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  const src = ctx.createMediaStreamSource(stream);
+  const node = new AudioWorkletNode(ctx, "down-16k");
+  node.port.onmessage = (e) => { for (const f of micSubs) { try { f(e.data); } catch (err) { console.warn(err); } } };
+  src.connect(node);
+  const mute = ctx.createGain(); mute.gain.value = 0;      // worklet çalışsın diye çıkışa bağlı ama sessiz
+  node.connect(mute).connect(ctx.destination);
+  mic = { stream, src, node, mute };
+  return mic;
+}
+export function onMicFrame(fn) { micSubs.add(fn); return () => micSubs.delete(fn); }
+
 // Mikrofon örneklerini 16 kHz'e indirip 16-bit PCM olarak ~40 ms'lik parçalarla gönderir.
 const WORKLET = `
 class Down extends AudioWorkletProcessor {
@@ -64,14 +86,9 @@ export class LiveSession {
     await workletReady;
     this.cb.onState?.("listening", "Bağlanıyor…");
 
-    // Mikrofon: yankı engelleme açık (Jarvis kendi sesini duymasın)
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    this.src = ctx.createMediaStreamSource(this.stream);
-    this.node = new AudioWorkletNode(ctx, "down-16k");
-    this.node.port.onmessage = (e) => this._sendAudio(e.data);
-    this.src.connect(this.node);
-    this.mute = ctx.createGain(); this.mute.gain.value = 0;     // worklet çalışsın diye çıkışa bağlı ama sessiz
-    this.node.connect(this.mute).connect(ctx.destination);
+    // Ortak mikrofon (yankı engelleme açık, Jarvis kendi sesini duymasın)
+    await getMic();
+    this.unsub = onMicFrame((d) => this._sendAudio(d));
 
     this.initialText = initialText;
     await this._connect(LIVE_MODELS.indexOf(s.liveModel) >= 0 ? LIVE_MODELS.indexOf(s.liveModel) : 0);
@@ -198,8 +215,7 @@ export class LiveSession {
     clearTimeout(this.idleTimer);
     this._saveTurn();
     try { this.ws?.close(1000); } catch {}
-    try { this.src?.disconnect(); this.node?.disconnect(); this.mute?.disconnect(); } catch {}
-    this.stream?.getTracks().forEach((t) => t.stop());
+    this.unsub?.();      // mikrofon açık kalır, sadece aboneliği bırak
     this._stopPlayback();
     this.cb.onEnd?.(err);
   }
