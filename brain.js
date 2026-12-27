@@ -2,6 +2,7 @@
 // Araçlar fonksiyon çağrısıyla yapılır; web araması ayrı bir "Google Search grounding" isteğidir
 // (bazı modellerde arama ile fonksiyon çağrısı aynı istekte birleşmiyor).
 import { notes, reminders, history, settings, archive, todo } from "./store.js";
+import { pcCommand } from "./pc.js";
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
 // Ücretsiz kotada ölçülen: 3.1-flash-lite ~1,5 sn, flash-lite-latest ~1,7 sn. Büyük modeller 15-100 sn sürüyor.
@@ -61,6 +62,7 @@ Konuşma tarzı:
 - Ses tanıma kelimeleri yanlış yazabilir; en mantıklı anlamı tahmin et.
 
 Araçlar:
+- Bilgisayar: "bilgisayarda/PC'de X aç", "bilgisayarın sesini kıs", "bilgisayarı kilitle" gibi isteklerde pc_control kullan. Kapatma (shutdown/restart), uyku ve uygulama kapatma (close_app) öncesinde sahibinden kısa bir onay al ("Emin misiniz efendim?"); kilitleme ve açma işlemleri onaysız yapılabilir. "Müziği aç" gibi bilgisayar belirtilmeyen müzik istekleri Spotify'a (iPad) gider.
 - Sahibi teşekkür edip ya da "sağ ol", "eyvallah", "görüşürüz", "bu kadar" deyip konuşmayı bitirirse MUTLAKA end_conversation aracını çağır, sonra tek kısa veda cümlesi söyle; "başka bir şey" diye soru sorma.
 - Güncel bilgi gerekiyorsa ASLA tahmin etme ve "bilmiyorum" demeden önce mutlaka araç kullan: hava için get_weather; bir takımın maçları/skorları için football; bugünün maçları ve canlı skor için todays_matches; lig sıralaması için league_table; dolar/euro/altın/bitcoin için market; namaz vakitleri için prayer_times; haber ve diğer güncel şeyler için web_search kullan.
 - Hafızan kalıcı. "Hatırla" denince, ya da sahibin hakkında kalıcı bir bilgi öğrenince (adı, işi, projeleri, tuttuğu takım, sevdiği/sevmediği şeyler, önemli tarihler) sormadan save_note ile kaydet. Aynı bilgiyi iki kez kaydetme.
@@ -105,6 +107,14 @@ export const TOOLS = [{
       parameters: { type: "OBJECT", properties: { level: { type: "INTEGER", description: "0-100" } }, required: ["level"] } },
     { name: "todo", description: "Yapılacaklar / alışveriş listesini yönetir. 'Listeye süt ekle' → add; 'sütü aldım', 'şunu sil' → remove; 'listemde ne var' → list; 'listeyi temizle' → clear.",
       parameters: { type: "OBJECT", properties: { action: { type: "STRING", enum: ["add", "remove", "list", "clear"] }, items: { type: "ARRAY", items: { type: "STRING" }, description: "Eklenecek ya da silinecek maddeler" } }, required: ["action"] } },
+    { name: "pc_control", description: "Sahibinin bilgisayarını (Windows PC) kontrol eder. Bilgisayar kapalıysa hata döner, o zaman 'bilgisayarınız kapalı görünüyor' de. İşlemler: ping (açık mı, pil, açık uygulamalar), open_app (name), close_app (name), open_url (url ya da query ile Google araması), youtube (query), media (key: play_pause/next/previous/stop — bilgisayarda çalan müzik/video), volume (level 0-100 ve/veya mute true/false), power (mode: lock/sleep/shutdown/restart/cancel).",
+      parameters: { type: "OBJECT", properties: {
+        action: { type: "STRING", enum: ["ping", "open_app", "close_app", "open_url", "youtube", "media", "volume", "power"] },
+        name: { type: "STRING", description: "open_app/close_app için uygulama adı (örn. Chrome, Spotify, Discord, Steam, Cursor, hesap makinesi)" },
+        url: { type: "STRING" }, query: { type: "STRING" },
+        key: { type: "STRING", enum: ["play_pause", "next", "previous", "stop"] },
+        level: { type: "NUMBER" }, mute: { type: "BOOLEAN" },
+        mode: { type: "STRING", enum: ["lock", "sleep", "shutdown", "restart", "cancel"] } }, required: ["action"] } },
     { name: "start_timer", description: "Geri sayım zamanlayıcısı kurar ('10 dakikalık zamanlayıcı', 'çay için 5 dakika say'). Süre dolunca alarm çalar; ekranda geri sayım görünür.",
       parameters: { type: "OBJECT", properties: { minutes: { type: "NUMBER" }, seconds: { type: "NUMBER" }, label: { type: "STRING", description: "örn. Çay" } } } },
     { name: "read_page", description: "Verilen bir web sayfasının metnini okur (haber detayı için).",
@@ -334,6 +344,11 @@ export async function runTool(name, args, key, model, onEvent) {
       if (args.action === "remove") { const r = (args.items || []).map((x) => todo.remove(x)); onEvent?.("changed"); return { silinen: r.filter(Boolean), bulunamayan: (args.items || []).filter((_, i) => !r[i]), liste: todo.all().map((x) => x.text) }; }
       if (args.action === "clear") { todo.clear(); onEvent?.("changed"); return { ok: true }; }
       return { liste: todo.all().map((x) => x.text) };
+    }
+    case "pc_control": {
+      const { action, ...rest } = args;
+      onEvent?.("search", "bilgisayar");
+      return await pcCommand(action, rest, action === "ping" ? 6000 : 10000);
     }
     case "start_timer": {
       const ms = ((+args.minutes || 0) * 60 + (+args.seconds || 0)) * 1000;
