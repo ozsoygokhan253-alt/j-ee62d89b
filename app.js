@@ -435,6 +435,8 @@ async function showModel() {
 
 // --- Başlat ---
 // QR ile anahtar aktarımı: ...netlify.app/#k=ANAHTAR (# sonrası sunucuya gitmez), kaydedip adresten sil
+if (location.hash === "#tv") { setTimeout(() => dlog("tv_kestirme_donus", {}), 3000); history.replaceState(null, "", location.pathname + location.search); }
+window.addEventListener("hashchange", () => { if (location.hash === "#tv") { dlog("tv_kestirme_donus", {}); history.replaceState(null, "", location.pathname + location.search); } });
 if (location.hash.startsWith("#k=")) {
   const hp = new URLSearchParams(location.hash.slice(1));
   const k = (hp.get("k") || "").trim();

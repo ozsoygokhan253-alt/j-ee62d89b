@@ -68,7 +68,17 @@ export async function tvControl(op, value) {
         const r = await cmd("switch", "on").catch(() => null);
         if (h0?.state === "OFFLINE") {
           const w = await wolP;
-          if (!w || w.bilgisayar_acik === false || w.error) { tvlog({ op, saglik: "OFFLINE", pc: false }); return { error: OFFMSG, bilgisayar_gerekli: true }; }
+          if (!w || w.bilgisayar_acik === false || w.error) {
+            tvlog({ op, saglik: "OFFLINE", pc: false, kestirme: !!localStorage.getItem("jarvis.tvShortcut") });
+            // iPad'deki Kestirmeler + ücretsiz Wake-on-LAN uygulaması TV'yi ev ağından uyandırır
+            if (localStorage.getItem("jarvis.tvShortcut") !== "0") {
+              const name = localStorage.getItem("jarvis.tvShortcutName") || "Jarvis TV Aç";
+              const back = location.href.split("#")[0] + "#tv";
+              setTimeout(() => { location.href = `shortcuts://x-callback-url/run-shortcut?name=${encodeURIComponent(name)}&x-success=${encodeURIComponent(back)}&x-error=${encodeURIComponent(back)}`; }, 1800);
+              return { tamam: "TV'yi iPad'deki Kestirmeler ile açıyorum; ekran bir an Kestirmeler'e geçip geri dönecek. Bu kısa cümleyi söyle, başka bir şey ekleme.", kestirme: name };
+            }
+            return { error: OFFMSG, bilgisayar_gerekli: true };
+          }
         }
         const rs = r?.results?.[0]?.status || r?.error?.code || JSON.stringify(r).slice(0, 80);
         for (let i = 0; i < 10; i++) { await wait(1500); if ((await status()).acik) { tvlog({ op, saglik: h0?.state, sonuc: rs, acildi: true, sn: (i + 1) * 1.5 }); return { tamam: "TV açıldı" }; } }
