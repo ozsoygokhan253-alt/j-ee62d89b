@@ -19,8 +19,8 @@ export function initAudio() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     // iOS mikrofon açılınca ya da başka uygulama ses çalınca bağlamı "interrupted"/"suspended" yapar;
     // o hâlde mikrofon karesi gelmez. Her durumda tekrar çalıştırmayı dene.
-    ctx.onstatechange = () => { if (ctx.state !== "running" && ctx.state !== "closed") setTimeout(() => ctx.resume().catch(() => {}), 300); };
-    const kick = () => { if (ctx.state !== "running") ctx.resume().catch(() => {}); };
+    ctx.onstatechange = () => { if (!micHeld && ctx.state !== "running" && ctx.state !== "closed") setTimeout(() => ctx.resume().catch(() => {}), 300); };
+    const kick = () => { if (!micHeld && ctx.state !== "running") ctx.resume().catch(() => {}); };
     document.addEventListener("touchend", kick, true);
     document.addEventListener("click", kick, true);
   }
@@ -33,8 +33,22 @@ export function initAudio() {
 // iOS ana ekran uygulaması her yeni mikrofon isteğinde izin sorar ve mikrofon her
 // yeniden açıldığında Spotify'ı durdurur. Bu yüzden tek akış, tüm dinleyiciler ona abone.
 let mic = null;
+let micHeld = false;       // müzik çalarken mikrofon bırakılır (iOS ikisine aynı anda izin vermiyor)
 const micSubs = new Set();
+/** Müzik için mikrofonu ve ses bağlamını bırak (on) — Spotify ancak böyle çalabiliyor. */
+export function holdMic(on) {
+  micHeld = on;
+  if (!on) return;
+  if (mic) {
+    try { mic.src.disconnect(); mic.node.disconnect(); mic.mute.disconnect(); } catch {}
+    mic.stream.getTracks().forEach((t) => t.stop());
+    mic = null;
+  }
+  ctx?.suspend().catch(() => {});
+}
+export const micIsHeld = () => micHeld;
 export async function getMic() {
+  micHeld = false;
   initAudio();
   await workletReady;
   if (mic && mic.stream.getAudioTracks().some((t) => t.readyState === "live")) return mic;
@@ -59,7 +73,7 @@ export function micHealth() {
   return { ctx: ctx?.state || "yok", track: t ? (t.readyState + (t.muted ? "/sessiz" : "")) : "yok", fps };
 }
 export async function repairMic() {
-  if (!ctx) return;
+  if (!ctx || micHeld) return;
   if (ctx.state !== "running") await ctx.resume().catch(() => {});
   const t = mic?.stream.getAudioTracks()[0];
   if (mic && (!t || t.readyState !== "live")) await getMic();

@@ -3,7 +3,7 @@ import { ask, currentModel, ui } from "./brain.js";
 import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
 import { Ear, supported as earSupported } from "./listen.js";
 import { WakeWord } from "./wake.js";
-import { micHealth, repairMic } from "./live.js";
+import { micHealth, repairMic, holdMic, micIsHeld, getMic } from "./live.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
 import { LiveSession, initAudio } from "./live.js";
 import { pull as pullMemory } from "./sync.js";
@@ -51,6 +51,8 @@ ui.playMusic = async (q, type) => {
 async function runPendingPlay() {
   if (!pendingPlay) return false;
   const f = pendingPlay; pendingPlay = null;
+  musicHold = true; ear?.pause(); holdMic(true);          // önce mikrofonu bırak, yoksa Spotify çalamaz
+  await new Promise((r) => setTimeout(r, 400));
   try { if (f.resume) await spotify.control("resume"); else await spotify.playFound(f); musicHold = true; go("muzik"); setTimeout(refreshMusic, 1500); }
   catch (e) { console.warn(e); setSys(`Spotify: ${e.message}`); }
   return true;
@@ -58,7 +60,13 @@ async function runPendingPlay() {
 // Müzik çalarken "Jarvis" dinlemesi kapalı (açılırsa iOS müziği durdurur); küreye dokunarak konuşulur.
 let musicHold = false;
 function idleOrHold() {
-  if (localWake) { state("idle", musicHold ? "Müzik çalıyor · “Jarvis” de" : "“Jarvis” de"); ear?.resume(); return; }
+  if (localWake) {
+    if (musicHold) { ear?.pause(); state("idle", "Müzik çalıyor · konuşmak için küreye dokun"); return; }
+    state("idle", "“Jarvis” de");
+    if (micIsHeld()) getMic().then(() => ear?.resume()).catch((e) => setSys(`Mikrofon açılamadı<br><small>${e.message}</small>`));
+    else ear?.resume();
+    return;
+  }
   if (musicHold) { state("idle", "Müzik çalıyor · konuşmak için küreye dokun"); ear?.pause(); }
   else { state("idle", "“Jarvis” de"); ear?.resume(false); }
 }
@@ -83,7 +91,11 @@ async function duck(on) {
   try {
     if (on) { if (nowPlayingCache()?.playing || musicHold) { await spotify.control("pause"); resumeAfter = true; } }
     else if (await runPendingPlay()) { resumeAfter = false; }
-    else if (resumeAfter) { resumeAfter = false; await spotify.control("resume"); musicHold = true; }
+    else if (resumeAfter) {
+      resumeAfter = false; musicHold = true; ear?.pause(); holdMic(true);
+      await new Promise((r) => setTimeout(r, 400));
+      await spotify.control("resume");
+    }
   } catch (e) { console.warn("spotify duck", e); }
 }
 
@@ -167,7 +179,7 @@ async function startLive(text) {
 let localWake = false, wakeObj = null;
 // Mikrofon gözcüsü: kare gelmiyorsa onar, durumu Sistem panelinde göster
 setInterval(async () => {
-  if (!localWake) return;
+  if (!localWake || micIsHeld()) return;
   const h = micHealth();
   if (h.fps < 5) await repairMic();
   const m = $("micdiag") || Object.assign(document.createElement("div"), { id: "micdiag" });
