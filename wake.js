@@ -33,6 +33,7 @@ export class WakeWord {
     this.oww.push(new Int16Array(buf));
     this.oww.run().then((s) => {
       if (s === null || this.paused) return;
+      if (s > (this.peak || 0)) this.peak = s;
       if (s > this.th && Date.now() - this.last > 2000) { this.last = Date.now(); this.paused = true; this.onWake(); }
     }).catch((e) => console.warn("wake", e));
   }

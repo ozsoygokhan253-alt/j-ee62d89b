@@ -15,8 +15,16 @@ let workletReady = null;
 
 /** Başlat butonunda (dokunuşla) çağrılır. */
 export function initAudio() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  if (ctx.state === "suspended") ctx.resume();
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // iOS mikrofon açılınca ya da başka uygulama ses çalınca bağlamı "interrupted"/"suspended" yapar;
+    // o hâlde mikrofon karesi gelmez. Her durumda tekrar çalıştırmayı dene.
+    ctx.onstatechange = () => { if (ctx.state !== "running" && ctx.state !== "closed") setTimeout(() => ctx.resume().catch(() => {}), 300); };
+    const kick = () => { if (ctx.state !== "running") ctx.resume().catch(() => {}); };
+    document.addEventListener("touchend", kick, true);
+    document.addEventListener("click", kick, true);
+  }
+  if (ctx.state !== "running") ctx.resume().catch(() => {});
   if (!workletReady) workletReady = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
   return ctx;
 }
@@ -34,12 +42,27 @@ export async function getMic() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
   const src = ctx.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(ctx, "down-16k");
-  node.port.onmessage = (e) => { for (const f of micSubs) { try { f(e.data); } catch (err) { console.warn(err); } } };
+  node.port.onmessage = (e) => { micFrames++; for (const f of micSubs) { try { f(e.data); } catch (err) { console.warn(err); } } };
   src.connect(node);
   const mute = ctx.createGain(); mute.gain.value = 0;      // worklet çalışsın diye çıkışa bağlı ama sessiz
   node.connect(mute).connect(ctx.destination);
   mic = { stream, src, node, mute };
+  ctx.resume().catch(() => {});
   return mic;
+}
+let micFrames = 0, lastFrames = 0, lastT = Date.now();
+/** Mikrofonun gerçekten ses verip vermediği (ekranda gösterilir, takılırsa onarılır). */
+export function micHealth() {
+  const now = Date.now(), fps = Math.round((micFrames - lastFrames) * 1000 / Math.max(1, now - lastT));
+  lastFrames = micFrames; lastT = now;
+  const t = mic?.stream.getAudioTracks()[0];
+  return { ctx: ctx?.state || "yok", track: t ? (t.readyState + (t.muted ? "/sessiz" : "")) : "yok", fps };
+}
+export async function repairMic() {
+  if (!ctx) return;
+  if (ctx.state !== "running") await ctx.resume().catch(() => {});
+  const t = mic?.stream.getAudioTracks()[0];
+  if (mic && (!t || t.readyState !== "live")) await getMic();
 }
 export function onMicFrame(fn) { micSubs.add(fn); return () => micSubs.delete(fn); }
 

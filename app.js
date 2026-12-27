@@ -3,6 +3,7 @@ import { ask, currentModel, ui } from "./brain.js";
 import { speak, unlock, stopSpeaking, voiceError } from "./voice.js";
 import { Ear, supported as earSupported } from "./listen.js";
 import { WakeWord } from "./wake.js";
+import { micHealth, repairMic } from "./live.js";
 import { tickClock, refreshWeather, renderReminders, setSys } from "./hud.js";
 import { LiveSession, initAudio } from "./live.js";
 import { pull as pullMemory } from "./sync.js";
@@ -163,7 +164,17 @@ async function startLive(text) {
 }
 
 // Hızlı modda yerel uyandırma kelimesi; olmazsa Safari ses tanımasına düş.
-let localWake = false;
+let localWake = false, wakeObj = null;
+// Mikrofon gözcüsü: kare gelmiyorsa onar, durumu Sistem panelinde göster
+setInterval(async () => {
+  if (!localWake) return;
+  const h = micHealth();
+  if (h.fps < 5) await repairMic();
+  const m = $("micdiag") || Object.assign(document.createElement("div"), { id: "micdiag" });
+  if (!m.parentNode) $("sys").appendChild(m);
+  m.innerHTML = `<small>Mikrofon: ${h.fps > 5 ? "çalışıyor" : "SES GELMİYOR"} · ${h.fps}/sn · ses: ${h.ctx} · iz: ${h.track} · uyandırma: ${wakeObj?.paused ? "beklemede" : "dinliyor"} · en yüksek: ${(wakeObj?.peak ?? 0).toFixed(2)}</small>`;
+  if (wakeObj) wakeObj.peak = 0;
+}, 2000);
 async function startEar() {
   if (settings.get().liveMode !== false) {
     try {
@@ -172,7 +183,8 @@ async function startEar() {
         if (alarmRinging()) { stopAlarm(); idleOrHold(); return; }
         startLive(null);
       } });
-      await w.init();
+      await Promise.race([w.init(), new Promise((_, rej) => setTimeout(() => rej(new Error("model 30 sn'de yüklenmedi")), 30000))]);
+      wakeObj = w;
       ear = { pause: () => w.pause(), resume: () => { if (!busy && !live) w.resume(); } };
       localWake = true;
       idleOrHold();
